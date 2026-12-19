@@ -2614,6 +2614,10 @@ impl Machine {
                     dev.push_str(",d3d9=");
                     dev.push_str(which);
                 }
+                // The maker games see (`Machine::nvidia_id`), as on x64.
+                if self.nvidia_id {
+                    dev.push_str(",nvidia-id=on");
+                }
                 dev
             } else {
                 "virtio-vga,sync-ctrl=on,host-vblank=on,romfile=".into()
