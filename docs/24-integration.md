@@ -142,7 +142,8 @@ dialect is served there for the rest of the connection.
   QUERY_INFORMATION / SET_INFORMATION / QUERY_INFORMATION_DISK, ECHO,
   NT_TRANSACT NOTIFY_CHANGE (the same once-a-second watcher, its records
   in the reply's parameters) and QUERY_SECURITY_DESC, NT_CANCEL, and
-  transactions split over secondary requests. Replies longer than the
+  transactions split over secondary requests (at most 16 waiting, 4 MiB
+  together, per connection). Replies longer than the
   client's buffer go out in several messages. No CAP_INFOLEVEL_PASSTHRU,
   CAP_DFS or raw mode.
 - **IPC$.** The srvsvc / wkssvc pipes (§2.2) through TransactNmPipe or

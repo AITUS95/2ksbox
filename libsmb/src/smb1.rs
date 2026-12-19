@@ -87,6 +87,11 @@ const MAX_SEARCHES: usize = 256;
 const MAX_WATCHES: usize = 128;
 /// A transaction's reassembled parameters and data, at most.
 const MAX_TRANS: usize = 1 << 20;
+/// Transactions one connection may leave waiting for their secondaries,
+/// and the bytes they may hold together: a guest that never completes
+/// them cannot grow the player's memory without end.
+const MAX_PARTIALS: usize = 16;
+const MAX_PARTIAL_BYTES: usize = 4 << 20;
 /// A handler's answer that sends nothing (NT_CANCEL, a pending
 /// notification, an oplock release).
 const NO_REPLY: u32 = 0xffff_fffe;
@@ -1213,6 +1218,16 @@ impl Smb1 {
         if tp > MAX_TRANS || td > MAX_TRANS || pc > tp || dc > td {
             return Err(STATUS_INVALID_PARAMETER);
         }
+        let mid = u16_at(msg, 30);
+        if pc < tp || dc < td {
+            // a MID reused replaces its old partial; past the caps, refused
+            self.partial.remove(&mid);
+            let held: usize = self.partial.values().map(|p| p.params.len() + p.data.len()).sum();
+            if self.partial.len() >= MAX_PARTIALS || held + tp + td > MAX_PARTIAL_BYTES {
+                self.log(false, "too many unfinished transactions, refused");
+                return Err(STATUS_INSUFFICIENT_RESOURCES);
+            }
+        }
         let name = if cmd == TRANSACTION { get_str(msg, b.bytes_at, self.unicode, false).0 } else { String::new() };
         let mut p = Partial {
             hdr: msg[..32].to_vec(),
@@ -1231,7 +1246,7 @@ impl Smb1 {
         p.data[..dc].copy_from_slice(slice(msg, doff, dc).ok_or(STATUS_INVALID_PARAMETER)?);
         if pc < tp || dc < td {
             // the rest comes in secondaries; this interim reply asks for them
-            self.partial.insert(u16_at(msg, 30), p);
+            self.partial.insert(mid, p);
             return empty();
         }
         extra.extend(self.run_trans(p, tid, share));
