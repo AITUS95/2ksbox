@@ -1316,6 +1316,17 @@ pub struct Machine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub d3d9: Option<D3d9>,
 
+    /// Present our adapter to games as an NVIDIA card: PCI vendor 10de
+    /// in place of our own 1234 (`-device d3dpt-vga,nvidia-id=on`), the
+    /// vendor XP's Direct3D reports. Some games enable a feature only on
+    /// a maker they know: Need for Speed: Most Wanted greys out its
+    /// shadows on anything else. The device ID stays ours, so no NVIDIA
+    /// driver claims it, and the guest-tools drivers match both. Read only
+    /// where the machine has our adapter. Off unless picked; switching it
+    /// is a hardware change the guest re-detects.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nvidia_id: bool,
+
     /// What a host gamepad does for this machine (`Pad`). Absent = that
     /// family's default, which is `Pad::None` everywhere, so a bundle
     /// written before this field existed still ignores a gamepad.
@@ -1657,6 +1668,7 @@ impl Machine {
             cpu_speed: Some(default_cpu_speed(family)),
             video: default_video(family),
             d3d9: Some(D3d9::Auto),
+            nvidia_id: false,
             sound: Some(default_sound(family)),
             music: Some(default_music(family)),
             soundfont: None,
@@ -1927,6 +1939,9 @@ impl Machine {
                 dev.push_str(",d3d9=");
                 dev.push_str(which);
             }
+            if self.nvidia_id {
+                dev.push_str(",nvidia-id=on");
+            }
             args.extend(["-device".into(), dev]);
             return args;
         }
@@ -1950,6 +1965,12 @@ impl Machine {
                 if let Some(which) = self.d3d9_arg() {
                     dev.push_str(",d3d9=");
                     dev.push_str(which);
+                }
+                // The maker games see (`Machine::nvidia_id`), only when
+                // picked, so every other machine's command line is the one
+                // it always was.
+                if self.nvidia_id {
+                    dev.push_str(",nvidia-id=on");
                 }
                 // Windows 7's WDDM driver needs the adapter's interrupt:
                 // dxgkrnl starts no adapter without one (track M18). XP
@@ -2592,6 +2613,10 @@ impl Machine {
                 if let Some(which) = self.d3d9_arg() {
                     dev.push_str(",d3d9=");
                     dev.push_str(which);
+                }
+                // The maker games see (`Machine::nvidia_id`), as on x64.
+                if self.nvidia_id {
+                    dev.push_str(",nvidia-id=on");
                 }
                 dev
             } else {

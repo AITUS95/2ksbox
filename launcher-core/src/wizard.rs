@@ -38,6 +38,8 @@ pub const SHADER_DEFAULT_LABEL: &str = "(default)";
 /// The Voodoo 2 checkbox (`Form::voodoo2`), and the machine details' row
 /// for the same field (`machines::details`).
 pub const VOODOO2_LABEL: &str = "3dfx Voodoo 2";
+/// The checkbox for `Machine::nvidia_id`.
+pub const NVIDIA_ID_LABEL: &str = "Present the graphics card to games as NVIDIA";
 /// The drive-order checkbox (`Form::host_drive_first`).
 pub const HOST_DRIVE_FIRST_LABEL: &str = "Real drive first";
 /// The checkbox beside it (`Form::voodoo2_undither`).
@@ -183,6 +185,8 @@ pub struct Form {
     /// property of the host, with the same three entries on every
     /// machine that has our adapter.
     d3d9: D3d9,
+    /// `Machine::nvidia_id`: our adapter shown to games as an NVIDIA card.
+    nvidia_id: bool,
     /// Whether the adapter in the field is one somebody picked, the way
     /// `ram_chosen` works for the memory. Until it is, switching family
     /// moves it to the new family's default. Once it is, it survives the
@@ -335,6 +339,7 @@ impl Default for Form {
             video: bundle::default_video(Family::Win98).unwrap_or(Video::Std),
             video_chosen: false,
             d3d9: D3d9::Auto,
+            nvidia_id: false,
             sound: bundle::default_sound(Family::Win98),
             sound_chosen: false,
             music: bundle::default_music(Family::Win98),
@@ -436,6 +441,7 @@ impl Form {
             video: machine.effective_video().unwrap_or(Video::Std),
             video_chosen: true,
             d3d9: machine.d3d9.unwrap_or(D3d9::Auto),
+            nvidia_id: machine.nvidia_id,
             sound: machine.effective_sound(),
             sound_chosen: true,
             music: machine.effective_music(),
@@ -1355,6 +1361,32 @@ impl Form {
         self.d3d9 = D3d9::Auto;
     }
 
+    pub fn nvidia_id(&self) -> bool {
+        self.nvidia_id
+    }
+
+    pub fn choose_nvidia_id(&mut self, on: bool) {
+        self.nvidia_id = on;
+    }
+
+    /// Only our own adapter has an identity to change, so the checkbox
+    /// shows where the Direct3D picker does.
+    pub fn nvidia_id_applies(&self) -> bool {
+        self.d3d9_applies()
+    }
+
+    /// What the checkbox does, and what switching it costs the guest.
+    pub fn nvidia_id_notes(&self) -> &'static [&'static str] {
+        if self.nvidia_id {
+            &[
+                "Games see an NVIDIA card. Some enable features only on a maker they know (shadows in Need for Speed: Most Wanted).",
+                "Windows sees a new card after the switch and installs the driver again from the guest tools disc.",
+            ]
+        } else {
+            &["Games see the 2ksbox adapter's own maker, which no game knows."]
+        }
+    }
+
     /// The line under the picker: what the entry in the field means.
     /// For `Auto`, the only entry that asks the host anything, it is
     /// only what this host will do with it, the host's own headline and
@@ -1887,6 +1919,7 @@ impl Form {
                 cpu_speed: None,
                 video: None,
                 d3d9: None,
+                nvidia_id: false,
                 sound: None,
                 music: None,
                 soundfont: None,
@@ -1939,6 +1972,8 @@ impl Form {
         // cannot leave behind a `video` the new family ignores.
         machine.video = bundle::video_choices(self.family).contains(&self.video).then_some(self.video);
         machine.d3d9 = Some(self.d3d9);
+        // Kept only with our adapter, the one device it is a property of.
+        machine.nvidia_id = self.nvidia_id && self.video == Video::D3dpt;
         // Written out explicitly, like the accelerator: what the form
         // showed is what the machine gets, even when it is the family's
         // default. A bundle that names its card is not changed under the

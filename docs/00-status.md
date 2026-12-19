@@ -148,6 +148,23 @@ live in its track doc; fixed things leave this list.
   over two surfaces) and reaches its main menu; not yet watched by hand
   for smoothness or sound. Not on the Win98 driver.
 
+- **NFS Most Wanted: anti-aliasing and shadows** (2026-12-19). Its
+  anti-aliasing never stuck: the driver's D3DCAPS3 was 0, the game read
+  the missing `ALPHA_FULLSCREEN_FLIP_OR_DISCARD` as a card that needs
+  `D3DSWAPEFFECT_COPY`, and `d3d9.dll` refuses COPY with multisampling
+  (`D3DERR_INVALIDCALL`), so the game fell back to none and reset the
+  slider. The driver now claims the bit, and D3DMULTISAMPLE_NONMASKABLE's
+  quality levels are real sample counts, the host's 2 / 4 / 8 / 16 when
+  its executor reports them (`d3dpt_ms_samples`, `d3d_ms_counts`; before,
+  a NONMASKABLE surface was made with no multisampling at all, and the
+  game's slider had only off and 4x). Its
+  "Shadow detail" is greyed out for any PCI vendor but a known maker's:
+  the machine's "Present the graphics card to games as NVIDIA"
+  (`Machine::nvidia_id`, `-device d3dpt-vga,nvidia-id=on`, PCI vendor
+  10de with our device 3d00; the INFs match both). Found by a d3d9.dll
+  proxy logging the game's queries, headless on a copy of an Italian XP;
+  played by hand by the user (2026-12-19).
+
 - **Vice City slow on a Windows host on 1.3.0** (the user, 2026-12-16).
   On the Mac the 1.3.0 slowdown was KosmicKrisp (Mesa patch 02), which a
   Windows host does not use; there it is not yet measured or explained.

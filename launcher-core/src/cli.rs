@@ -253,7 +253,7 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
             // a bundle, change the fields given, save it back in place.
             // `-` keeps a field as it is.
             let usage =
-                "usage: --wizard-edit <machine.toml> <new-name|-> [ram-mb|-] [auto|kvm|tcg|-] [net|nonet] [cpu-speed|-] [boot|-] [seamless|noseamless] [d3dpt|std|cirrus|-] [none|usb|keys|-] [voodoo|voodoo-undither|novoodoo|-] [extra-qemu-args|-] [auto|dxvk|system|-] [clipboard|noclipboard|-] [shared-folder|none|-] [cpus|-] [/dev/srN|D:|<macOS drive model>|none|-] [<n>x|max|-]";
+                "usage: --wizard-edit <machine.toml> <new-name|-> [ram-mb|-] [auto|kvm|tcg|-] [net|nonet] [cpu-speed|-] [boot|-] [seamless|noseamless] [d3dpt|std|cirrus|-] [none|usb|keys|-] [voodoo|voodoo-undither|novoodoo|-] [extra-qemu-args|-] [auto|dxvk|system|-] [clipboard|noclipboard|-] [shared-folder|none|-] [cpus|-] [/dev/srN|D:|<macOS drive model>|none|-] [<n>x|max|-] [real|shelf|-] [nvidia|nonvidia|-]";
             let path: PathBuf = args.next().expect(usage).into();
             let new_name = args.next().expect(usage);
             let mut form = wizard::Form::default();
@@ -418,6 +418,13 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
                 Some("real") => form.choose_host_drive_first(true),
                 Some("shelf") => form.choose_host_drive_first(false),
                 Some(x) => panic!("the first CD drive is real or shelf, not {x}"),
+            }
+            // The maker games see (`Machine::nvidia_id`).
+            match args.next().as_deref() {
+                None | Some("-") => {}
+                Some("nvidia") => form.choose_nvidia_id(true),
+                Some("nonvidia") => form.choose_nvidia_id(false),
+                Some(x) => panic!("the card's maker is nvidia or nonvidia, not {x}"),
             }
             match form.submit(&library::dir().unwrap_or_default()) {
                 Some(saved) => println!("{}", saved.display()),
