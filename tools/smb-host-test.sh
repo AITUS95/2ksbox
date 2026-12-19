@@ -7,6 +7,10 @@
 # login and no signature it could not verify. With macOS's client also
 # leases: one is granted, and a read after the file changed on the host
 # returns the new contents (the server broke the lease).
+# With smbclient also SMB1 (`NT LM 0.12`, M23 step 8: what Windows 98
+# and XP speak): the same operations over NT1 with a plain (non-SPNEGO)
+# login, a NetBIOS session request first (98's port 139), and a 3 MB
+# file through READ_ANDX / WRITE_ANDX.
 #
 #   tools/smb-host-test.sh [out]     (default build/test/smb)
 #
@@ -75,8 +79,45 @@ PY
   fi
 }
 
+smb1() {
+  local share="$OUT/share-nt1" log="$OUT/server-nt1.log"
+  rm -rf "$share" && mkdir -p "$share/sub"
+  echo "hello from the host" > "$share/hello.txt"
+  echo nested > "$share/sub/inner file.txt"
+  "$BIN" --tcp "127.0.0.1:$PORT" -v "$share" >"$log" 2>&1 &
+  local pid=$!
+  for _ in $(seq 50); do grep -q listening "$log" && break; sleep 0.1; done
+  echo "== SMB1 (NT LM 0.12, smbclient)"
+  # what 98 and XP do: no SPNEGO, NTLM, any account
+  local c=(smbclient "//127.0.0.1/host" -p "$PORT" -U anyone%anything
+           --option="client min protocol=NT1" --option="client max protocol=NT1"
+           --option="client use spnego=no" --option="client ntlmv2 auth=no")
+  "${c[@]}" -c "get hello.txt $OUT/nt1-got.txt; cd sub; get \"inner file.txt\" $OUT/nt1-inner.txt" 2>/dev/null \
+    && [ "$(cat "$OUT/nt1-got.txt")" = "hello from the host" ] && [ "$(cat "$OUT/nt1-inner.txt")" = nested ] || bad "nt1: read"
+  head -c 3000000 /dev/urandom > "$OUT/blob"
+  "${c[@]}" -c "put $OUT/blob blob; mkdir d; rename blob d\\blob2; get d\\blob2 $OUT/blob.back; del d\\blob2; rmdir d" 2>/dev/null \
+    && cmp -s "$OUT/blob" "$OUT/blob.back" && [ ! -e "$share/d" ] || bad "nt1: write / rename / delete"
+  "${c[@]}" -c ls 2>/dev/null | grep -q "^  sub  *D" || bad "nt1: listing"
+  # Windows 98's port 139 opens with a NetBIOS session request
+  python3 - "$PORT" <<'PY' || bad "nt1: NetBIOS session request"
+import socket, struct, sys
+s = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
+s.sendall(bytes([0x81, 0, 0, 4]) + b"\x20AB\x00")
+assert s.recv(4) == b"\x82\x00\x00\x00"
+d = b"\x02PC NETWORK PROGRAM 1.0\x00\x02NT LM 0.12\x00"
+m = b"\xffSMB\x72" + bytes(4) + b"\x18" + struct.pack("<H", 1) + bytes(18) + b"\x01\x00" + b"\x00" + struct.pack("<H", len(d)) + d
+s.sendall(struct.pack(">I", len(m)) + m)
+r = s.recv(512)
+assert r[4:8] == b"\xffSMB" and r[36] == 17 and struct.unpack("<H", r[37:39])[0] == 1
+PY
+  kill $pid; wait $pid 2>/dev/null
+  grep -q "SMB1 client (NT LM 0.12)" "$log" || bad "nt1: not served as SMB1"
+  grep -q "smb1: logged in" "$log" || bad "nt1: no login in the server's log"
+}
+
 mkdir -p "$OUT"
 one 2.1
 one 3.1.1
-[ $fail = 0 ] && echo "smb: both dialects pass"
+[ $CLIENT = smbclient ] && smb1
+[ $fail = 0 ] && echo "smb: every dialect passes"
 exit $fail

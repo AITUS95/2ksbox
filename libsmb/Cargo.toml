@@ -3,7 +3,7 @@ name = "libsmb"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "A small embeddable SMB2/3 file server: NTLMv2 logins, signing, a host folder per share"
+description = "A small embeddable SMB file server (SMB2/3, and SMB1 for old clients): NTLMv2 logins, signing, a host folder per share"
 keywords = ["smb", "cifs", "file-server", "ntlm"]
 categories = ["network-programming", "filesystem"]
 

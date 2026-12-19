@@ -1,10 +1,12 @@
 //! The machine's shared folder (track M23, doc 24 §2): libsmb in this
 //! process, on a Unix socket in a directory only this user can open.
 //! QEMU's slirp forwards each of the guest's connections to
-//! `10.0.2.4:445` to that socket (`guestfwd=…-unix:`, QEMU patch 79), so
-//! the guest sees `\\10.0.2.4\host`. The account is fixed (`2ksbox`,
-//! password `2ksbox`): the socket is the boundary, and the account is
-//! what Windows' client needs to sign. The guest agent's `--map` maps it.
+//! `10.0.2.4:445` (and 139, Windows 98's NetBIOS port) to that socket
+//! (`guestfwd=…-unix:`, QEMU patch 79), so the guest sees
+//! `\\10.0.2.4\host`. libsmb speaks SMB1 to Windows 98 and XP. The
+//! account is fixed (`2ksbox`, password `2ksbox`): the socket is the
+//! boundary, and the account is what Windows' client needs to sign (98
+//! and XP log in with any). The guest agent's `--map` maps it.
 //!
 //! On Windows the socket is Winsock's `AF_UNIX` (Windows 10 1803 and
 //! later), which slirp connects to through `patches/deps/libslirp`'s
@@ -47,7 +49,11 @@ pub fn start(dir: &Path, qemu_args: &mut [String]) -> Result<(), String> {
     // bound before QEMU starts, so no guest connection finds nothing
     let _ = std::fs::remove_file(&sock);
     listen(libsmb::Server::new(cfg), &sock)?;
-    qemu_args[netdev].push_str(&format!(",guestfwd=tcp:10.0.2.4:445-unix:{}", sock.display()));
+    // 445 is SMB's own port (XP and later); Windows 98 knows only
+    // NetBIOS's 139, whose session request libsmb answers on the same socket
+    for port in [445, 139] {
+        qemu_args[netdev].push_str(&format!(",guestfwd=tcp:10.0.2.4:{}-unix:{}", port, sock.display()));
+    }
     eprintln!("[share] {} as \\\\10.0.2.4\\{}", dir.display(), SHARE_NAME);
     Ok(())
 }

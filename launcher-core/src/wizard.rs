@@ -954,11 +954,16 @@ impl Form {
         !self.family.is_modern()
     }
 
-    /// Whether the shared folder and the clipboard are questions here:
-    /// both need our agent, which is for Windows 11 (M23; the era's
-    /// machines keep the folder disc).
+    /// Whether the clipboard is a question here: it needs our agent,
+    /// which is for Windows 11 (M23).
     pub fn integration_applies(&self) -> bool {
         self.family.is_modern()
+    }
+
+    /// Whether the shared folder is a question here: every Windows
+    /// family (`Family::shares_folder`; SMB1 for 98 and XP, M23 step 8).
+    pub fn shared_folder_applies(&self) -> bool {
+        self.family.shares_folder()
     }
 
     /// Under the "Shared folder" field.
@@ -966,10 +971,27 @@ impl Form {
         match (self.shared_folder.trim().is_empty(), self.network) {
             (true, _) => &["No folder of this computer's is shared with the guest."],
             (false, false) => &["Shared only with Networking on: the guest reaches the folder through the machine's network."],
-            (false, true) => &[
-                "Windows sees it as \\\\10.0.2.4\\host (user 2ksbox, password 2ksbox), and the 2ksbox agent puts it on a drive letter.",
-                "The folder is shared with read and write permissions.",
-            ],
+            (false, true) => match self.family {
+                Family::Win11 => &[
+                    "Windows sees it as \\\\10.0.2.4\\host (user 2ksbox, password 2ksbox), and the 2ksbox agent puts it on a drive letter.",
+                    "The folder is shared with read and write permissions.",
+                ],
+                Family::Win7 => &[
+                    "Windows sees it as \\\\10.0.2.4\\host (user 2ksbox, password 2ksbox).",
+                    "For a drive letter, run once in the guest: net use Z: \\\\10.0.2.4\\host /user:2ksbox 2ksbox /persistent:yes",
+                    "The folder is shared with read and write permissions.",
+                ],
+                Family::Win98 => &[
+                    "Windows sees it as \\\\10.0.2.4\\host, with any user name and password. It needs Client for Microsoft Networks and TCP/IP (Control Panel, Network).",
+                    "For a drive letter, run once in the guest: net use Z: \\\\10.0.2.4\\host",
+                    "The folder is shared with read and write permissions.",
+                ],
+                _ => &[
+                    "Windows sees it as \\\\10.0.2.4\\host, with any user name and password.",
+                    "For a drive letter, run once in the guest: net use Z: \\\\10.0.2.4\\host /persistent:yes",
+                    "The folder is shared with read and write permissions.",
+                ],
+            },
         }
     }
 
@@ -1993,10 +2015,12 @@ impl Form {
         // (`bundle::pad_choices`), so a family switch must not keep one.
         machine.pad = bundle::pad_choices(self.family).contains(&self.pad).then_some(self.pad);
         machine.floppy = Some(self.floppy.trim()).filter(|f| !f.is_empty()).map(PathBuf::from);
-        // Only where the family offers them (Windows 11, M23).
+        // Only where the family offers them (M23: the clipboard on
+        // Windows 11, the shared folder on every Windows).
         let modern = self.family.is_modern();
+        let shares = self.family.shares_folder();
         machine.shared_folder =
-            Some(self.shared_folder.trim()).filter(|d| modern && !d.is_empty()).map(PathBuf::from);
+            Some(self.shared_folder.trim()).filter(|d| shares && !d.is_empty()).map(PathBuf::from);
         machine.clipboard = modern && self.clipboard;
         machine.host_drive = self.host_drive.clone();
         machine.host_drive_speed = self.host_drive.as_ref().and(self.host_drive_speed);

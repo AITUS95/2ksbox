@@ -118,6 +118,24 @@ window, click **Take snapshot**, and call it "fresh install". When a game
 install goes wrong later, you can come back here in a few seconds.
 [Snapshots and clones](../snapshots/) explains more.
 
+## Share a folder with Windows
+
+A machine with **Networking** on can see a folder of your computer's,
+to copy game files, saves or screenshots in and out. Pick it in
+**Shared folder** on the machine's **Network** page. Windows sees it as
+`\\10.0.2.4\host`: type that in **Start > Run**, or give it a drive
+letter once from a command prompt:
+
+```
+net use Z: \\10.0.2.4\host /persistent:yes
+```
+
+Windows 98 and XP accept any user name and password. On Windows 98 leave
+out `/persistent:yes`, and the network needs **Client for Microsoft
+Networks** and TCP/IP (Control Panel, Network). Windows 7 asks for user
+`2ksbox`, password `2ksbox`. The folder is never shared beyond the
+machine.
+
 ## Before you install games on Windows 98
 
 Install DirectX 9.0c in the machine first. Windows 98 SE comes with
