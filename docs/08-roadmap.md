@@ -328,7 +328,8 @@ Windows 11 on Arm and on x64 Windows 11 under KVM; the shared folder
 also on a Windows host (2026-11-27).
 
 **Left:** the clipboard end to end on a Windows host (step 7), the
-vintage families (step 8, doc 24 §5).
+vintage families' clipboard (step 8, doc 24 §5); their shared folder is
+SMB1 since 2026-12-19, checked on XP, not yet on Windows 98.
 
 ## M24: Our viogpudo
 

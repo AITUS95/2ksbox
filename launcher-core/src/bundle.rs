@@ -73,6 +73,13 @@ impl Family {
     pub fn is_modern(self) -> bool {
         matches!(self, Family::Win11)
     }
+
+    /// Whether the machine can have a shared folder (M23): libsmb speaks
+    /// SMB1 to Windows 98 and XP (step 8) and SMB2/3 to 7 and 11. DOS and
+    /// "Other" have no client for it.
+    pub fn shares_folder(self) -> bool {
+        matches!(self, Family::Win98 | Family::Xp | Family::Win7 | Family::Win11)
+    }
 }
 
 /// A modern machine's processor, which is the Windows it can install:
@@ -1399,10 +1406,10 @@ pub struct Machine {
     /// `tpm.permall` beside the disk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tpm_state: Option<PathBuf>,
-    /// Windows 11 (M23): a host folder the guest sees as
-    /// `\\10.0.2.4\host`, served by the player itself (libsmb) and
-    /// reached through the machine's network, so only with `network`
-    /// (`share_folder`). Absent = none.
+    /// A host folder the guest sees as `\\10.0.2.4\host` (M23; Windows 98
+    /// to 11, `Family::shares_folder`), served by the player itself
+    /// (libsmb) and reached through the machine's network, so only with
+    /// `network` (`share_folder`). Absent = none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_folder: Option<PathBuf>,
     /// The host's own CD/DVD drive (`/dev/sr0`) as a second CD-ROM in
@@ -2696,10 +2703,10 @@ impl Machine {
         .to_vec()
     }
 
-    /// The folder the player shares (M23): only on a modern machine with
+    /// The folder the player shares (M23): only on a Windows machine with
     /// its network, which the guest reaches it through.
     pub fn share_folder(&self) -> Option<&Path> {
-        self.shared_folder.as_deref().filter(|_| self.network && self.family.is_modern())
+        self.shared_folder.as_deref().filter(|_| self.network && self.family.shares_folder())
     }
 }
 

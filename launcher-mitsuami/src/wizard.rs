@@ -838,8 +838,8 @@ fn NetworkPage() -> impl View {
     view! {
         <Column gap=Spacing::Md>
             <Networking/>
-            // Windows 11's shared folder (M23)
-            <Show when=get(wiz, Form::integration_applies)>
+            // the shared folder (M23), on every Windows
+            <Show when=get(wiz, Form::shared_folder_applies)>
                 <PathField
                     label_width=LABEL_W
                     label="Shared folder"

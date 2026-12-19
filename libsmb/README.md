@@ -1,6 +1,6 @@
 # libsmb
 
-A small SMB2/3 file server to embed in another program. Each share is a
+A small SMB file server to embed in another program. Each share is a
 folder on the host, one account logs in with NTLMv2 (inside SPNEGO), and
 every response is signed, which is what current Windows clients insist on
 (Windows 11 24H2 requires signing and refuses guest logons).
@@ -25,9 +25,17 @@ every response is signed, which is what current Windows clients insist on
   watcher compares size and time once a second). Write and handle
   caching are not granted. `Config::leases(false)` / `--no-leases` turns
   them off.
+- SMB1, the `NT LM 0.12` dialect, for a client that offers no SMB2
+  (Windows 98 and XP; `src/smb1.rs`): any account logs in (no extended
+  security, no signing), NT status or DOS error codes as the client
+  asks, Unicode or byte names, the NT commands (NT_CREATE_ANDX,
+  READ_ANDX / WRITE_ANDX, TRANS2's FIND / QUERY / SET, NT_TRANSACT's
+  change notification and security descriptor), the core ones Windows
+  98 still sends, the same pipes, and RAP's NetShareEnum. A NetBIOS
+  session request (port 139, 98's only one) is answered on any
+  connection. An SMB1 negotiate that also offers SMB2 gets SMB2.
 - Not supported: encryption, oplocks, write and handle leases, durable handles, DFS,
-  named streams, SMB1 (an SMB1 negotiate that offers
-  SMB2 is answered so the client moves on).
+  named streams.
 
 It is meant for one trusted client over a private transport (a virtual
 machine reaching the host through its NAT, a Unix socket only the user
@@ -51,5 +59,6 @@ smbclient //127.0.0.1/host -p 4450 -U smb%smb              # Samba
 Tested against macOS's client (2.1 and 3.1.1) and Windows 11's (2.1
 and 3.1.1, build 26300, ARM64): Explorer's copy engine both ways, large
 files, editing in place, attributes and times, change notification.
+SMB1 against Samba's `smbclient` (NT1) and Windows XP SP3.
 
 Licensed under either of MIT or Apache-2.0, at your option.

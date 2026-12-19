@@ -223,10 +223,13 @@ pub struct Conn {
     next_async: u64,
     watcher: Option<(Arc<AtomicBool>, thread::JoinHandle<()>)>,
     leases: Arc<Mutex<crate::lease::Leases>>,
+    /// An SMB1-only client's (Windows 98, XP): served by `smb1` from
+    /// its NEGOTIATE on.
+    smb1: Option<crate::smb1::Smb1>,
 }
 
 /// The connection's writing half, shared with the watcher thread.
-type Out = Arc<Mutex<Box<dyn Write + Send>>>;
+pub(crate) type Out = Arc<Mutex<Box<dyn Write + Send>>>;
 
 /// A CHANGE_NOTIFY waiting for its directory to change. One folder's
 /// watch completes with the names added, removed and modified (what
@@ -252,14 +255,14 @@ struct Watch {
 /// What a watched folder holds: one folder's entries by name, or a whole
 /// tree's hash.
 #[derive(PartialEq)]
-enum Snap {
+pub(crate) enum Snap {
     Dir(std::collections::BTreeMap<String, (u64, bool, Option<std::time::SystemTime>)>),
     Tree(u64),
 }
 
 /// Names, sizes and times under `path`; with `tree` everything below it,
 /// hashed. Capped, so a huge tree costs a bounded walk.
-fn snapshot(path: &std::path::Path, tree: bool) -> Snap {
+pub(crate) fn snapshot(path: &std::path::Path, tree: bool) -> Snap {
     use std::hash::{Hash, Hasher};
     if !tree {
         let mut m = std::collections::BTreeMap::new();
@@ -298,7 +301,7 @@ fn snapshot(path: &std::path::Path, tree: bool) -> Snap {
 
 /// FILE_NOTIFY_INFORMATION records for what changed between two
 /// snapshots of one folder: added 1, removed 2, modified 3.
-fn changes(old: &Snap, new: &Snap) -> Vec<u8> {
+pub(crate) fn changes(old: &Snap, new: &Snap) -> Vec<u8> {
     let (Snap::Dir(a), Snap::Dir(b)) = (old, new) else { return Vec::new() };
     let mut recs: Vec<(u32, &str)> = Vec::new();
     for (k, v) in b {
@@ -365,23 +368,25 @@ fn sha512(parts: &[&[u8]]) -> [u8; 64] {
     h.finalize().into()
 }
 
-fn read_frame<S: Read>(s: &mut S) -> io::Result<Option<Vec<u8>>> {
+/// One frame: its type (0 a message; on port 139, NetBIOS's 0x81
+/// session request and 0x85 keep-alive too) and its bytes.
+fn read_frame<S: Read>(s: &mut S) -> io::Result<Option<(u8, Vec<u8>)>> {
     let mut head = [0u8; 4];
     match s.read_exact(&mut head) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(e) => return Err(e),
     }
-    if head[0] != 0 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a direct-TCP frame"));
+    if !matches!(head[0], 0x00 | 0x81 | 0x85) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a direct-TCP or NetBIOS frame"));
     }
     let len = (head[1] as usize) << 16 | (head[2] as usize) << 8 | head[3] as usize;
     let mut buf = vec![0u8; len];
     s.read_exact(&mut buf)?;
-    Ok(Some(buf))
+    Ok(Some((head[0], buf)))
 }
 
-fn write_frame<S: Write + ?Sized>(s: &mut S, msg: &[u8]) -> io::Result<()> {
+pub(crate) fn write_frame<S: Write + ?Sized>(s: &mut S, msg: &[u8]) -> io::Result<()> {
     let n = msg.len();
     let mut out = Vec::with_capacity(n + 4);
     out.extend_from_slice(&[0, (n >> 16) as u8, (n >> 8) as u8, n as u8]);
@@ -411,6 +416,7 @@ impl Conn {
             next_async: 1,
             watcher: None,
             leases: Arc::new(Mutex::new(crate::lease::Leases::default())),
+            smb1: None,
         }
     }
 
@@ -423,7 +429,28 @@ impl Conn {
         let out: Out = Arc::new(Mutex::new(Box::new(w)));
         self.out = Some(out.clone());
         let res = (|| {
-            while let Some(msg) = read_frame(&mut r)? {
+            while let Some((kind, msg)) = read_frame(&mut r)? {
+                match kind {
+                    // Windows 98 reaches the server on NetBIOS's port 139,
+                    // which opens with a session request: any name is ours
+                    0x81 => {
+                        let mut o = out.lock().unwrap();
+                        o.write_all(&[0x82, 0, 0, 0])?;
+                        o.flush()?;
+                        continue;
+                    }
+                    0x85 => continue,
+                    _ => {}
+                }
+                if self.smb1.is_none() && msg.starts_with(b"\xffSMB") && crate::smb1::wants(&msg) {
+                    self.smb1 = Some(crate::smb1::Smb1::new(self.cfg.clone(), self.peer.clone(), out.clone()));
+                }
+                if let Some(s1) = &mut self.smb1 {
+                    for reply in s1.message(&msg) {
+                        write_frame(&mut **out.lock().unwrap(), &reply)?;
+                    }
+                    continue;
+                }
                 if let Some(reply) = self.message(&msg) {
                     write_frame(&mut **out.lock().unwrap(), &reply)?;
                 }
@@ -440,6 +467,9 @@ impl Conn {
         }
         for (_, o) in self.opens.drain() {
             finish(&self.cfg, o);
+        }
+        if let Some(s1) = &mut self.smb1 {
+            s1.close_all();
         }
         res
     }
@@ -1694,7 +1724,7 @@ fn finish(cfg: &Config, o: Open) {
     }
 }
 
-fn list(dir: &std::path::Path, rel: &str, pattern: &str) -> Result<Vec<Entry>, u32> {
+pub(crate) fn list(dir: &std::path::Path, rel: &str, pattern: &str) -> Result<Vec<Entry>, u32> {
     let mut out = Vec::new();
     for (n, p) in [(".", dir.to_path_buf()), ("..", dir.parent().map(|p| p.to_path_buf()).unwrap_or(dir.to_path_buf()))] {
         let p = if n == ".." && rel.trim_matches('\\').is_empty() { dir.to_path_buf() } else { p };
@@ -1719,27 +1749,27 @@ fn list(dir: &std::path::Path, rel: &str, pattern: &str) -> Result<Vec<Entry>, u
     Ok(out)
 }
 
-fn volume_serial(name: &str) -> u32 {
+pub(crate) fn volume_serial(name: &str) -> u32 {
     name.bytes().fold(0x2b5d_c0de_u32, |h, b| h.rotate_left(5) ^ u32::from(b))
 }
 
 #[cfg(unix)]
-fn read_at(f: &File, buf: &mut [u8], off: u64) -> io::Result<usize> {
+pub(crate) fn read_at(f: &File, buf: &mut [u8], off: u64) -> io::Result<usize> {
     std::os::unix::fs::FileExt::read_at(f, buf, off)
 }
 
 #[cfg(windows)]
-fn read_at(f: &File, buf: &mut [u8], off: u64) -> io::Result<usize> {
+pub(crate) fn read_at(f: &File, buf: &mut [u8], off: u64) -> io::Result<usize> {
     std::os::windows::fs::FileExt::seek_read(f, buf, off)
 }
 
 #[cfg(unix)]
-fn write_all_at(f: &File, buf: &[u8], off: u64) -> io::Result<()> {
+pub(crate) fn write_all_at(f: &File, buf: &[u8], off: u64) -> io::Result<()> {
     std::os::unix::fs::FileExt::write_all_at(f, buf, off)
 }
 
 #[cfg(windows)]
-fn write_all_at(f: &File, mut buf: &[u8], mut off: u64) -> io::Result<()> {
+pub(crate) fn write_all_at(f: &File, mut buf: &[u8], mut off: u64) -> io::Result<()> {
     while !buf.is_empty() {
         let n = std::os::windows::fs::FileExt::seek_write(f, buf, off)?;
         buf = &buf[n..];

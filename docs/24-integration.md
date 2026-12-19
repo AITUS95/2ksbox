@@ -118,10 +118,44 @@ matches.
 
 ### 2.3 The vintage guests later
 
-Win98 and XP speak SMB1 (`NT LM 0.12`), and Win98 also uses share-level
-security. That is a second dialect on the same filesystem layer and the
-same socket. It is M23's step 8, not scoped yet. Until then a vintage machine keeps the folder
-disc (`isodir:`, track M5g).
+Win98 and XP speak SMB1 (`NT LM 0.12`). It is a second dialect on the
+same filesystem layer and the same socket (`libsmb/src/smb1.rs`, M23
+step 8, 2026-12-19): a NEGOTIATE that offers `NT LM 0.12` and no SMB2
+dialect is served there for the rest of the connection.
+
+- **Logins.** User-level security with encrypted passwords and no
+  extended security, so the client sends LM / NTLM responses in the
+  clear SESSION_SETUP; any account is accepted, since these clients log
+  in as the Windows user they run as and the transport is the boundary
+  (§2.1). No signing is offered, so XP never asks for it.
+- **Status codes and names.** NT status when the request has
+  `FLAGS2_NT_STATUS` (XP), DOS error classes otherwise (98). Unicode
+  names when it has `FLAGS2_UNICODE`; otherwise bytes read as Latin-1,
+  so a 98 name outside ASCII comes out under another code page's
+  letters.
+- **Commands.** NT_CREATE_ANDX, OPEN_ANDX, CLOSE, READ_ANDX / WRITE_ANDX
+  (with CAP_LARGE_READX / WRITEX, 64 KB at a time), core READ / WRITE /
+  SEEK, LOCKING_ANDX (granted, no oplocks), TRANS2 FIND_FIRST2 /
+  FIND_NEXT2 (the DOS levels and the NT directory ones), QUERY / SET
+  PATH and FILE information, QUERY_FS_INFORMATION, CREATE_DIRECTORY,
+  the core directory, DELETE (wildcards), RENAME / NT_RENAME,
+  QUERY_INFORMATION / SET_INFORMATION / QUERY_INFORMATION_DISK, ECHO,
+  NT_TRANSACT NOTIFY_CHANGE (the same once-a-second watcher, its records
+  in the reply's parameters) and QUERY_SECURITY_DESC, NT_CANCEL, and
+  transactions split over secondary requests. Replies longer than the
+  client's buffer go out in several messages. No CAP_INFOLEVEL_PASSTHRU,
+  CAP_DFS or raw mode.
+- **IPC$.** The srvsvc / wkssvc pipes (§2.2) through TransactNmPipe or
+  READ / WRITE, and RAP on `\PIPE\LANMAN` (NetShareEnum,
+  NetServerGetInfo), which Windows 98's Network Neighborhood uses.
+- **Port 139.** Windows 98 has no direct-hosted SMB (445): it opens
+  NetBIOS's session service first. The connection answers a session
+  request (0x81) with a positive response whatever names it carries, and
+  `player-core/src/share.rs` forwards 10.0.2.4:139 to the same socket.
+
+The launcher offers the shared folder on every Windows family
+(`Family::shares_folder`); the guest maps it by hand (`net use`), since
+the era's machines have no agent (§5).
 
 ## 3. The clipboard: the SPICE agent protocol, QEMU's host side
 
@@ -261,7 +295,8 @@ Its log goes to `C:\2KSBOX\agent.log`, the guest-output convention.
 Windows 11 on Arm on the Air went first, then x64 Windows 11 (on Linux,
 2026-10-04), then Windows hosts (M23 step 7: the shared folder since
 2026-11-27; the clipboard not yet checked end to end there). The
-vintage families are next (step 8). The SMB server and the clipboard peer are host code
+vintage families are step 8: their shared folder is SMB1 (§2.3,
+2026-12-19), mapped by hand with `net use`. The SMB server and the clipboard peer are host code
 that every family shares. A vintage agent (C, mingw, Win98 / XP) would
 speak the same agent protocol over a **COM port**: `qemu-vdagent` is a
 chardev, so `-serial chardev:vda` works with no driver, and the Win32

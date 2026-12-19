@@ -67,8 +67,16 @@ filesystem driver or a virtual disk).
    asks for it and did not start without it. Untested end to end there:
    the test machine has no agent.
    (x64 Windows 11 on Linux, done 2026-10-04: its own drivers disc, below.)
-8. **Vintage** (to be scoped): SMB1 for Win98 / XP, and a C agent over a
-   COM port (doc 24 §5).
+8. **Vintage.** The shared folder (2026-12-19): libsmb speaks SMB1
+   (`NT LM 0.12`, `libsmb/src/smb1.rs`, doc 24 §2.3) to a client that
+   offers no SMB2, answers NetBIOS's session request (Windows 98's port
+   139, which `share.rs` forwards beside 445), and the launcher offers
+   the folder on Windows 98, XP and 7 too (`Family::shares_folder`;
+   7 already spoke SMB2). The guest maps it with `net use`, which the
+   form's note gives. Checked: the `smb` host check's NT1 pass, and XP
+   SP3 on KVM (`net use`, a 5 MB copy both ways, a folder, rename,
+   delete, Explorer). Left: Windows 98 in a guest, and a C agent over a
+   COM port for the clipboard (doc 24 §5).
 
 ## Test loop
 

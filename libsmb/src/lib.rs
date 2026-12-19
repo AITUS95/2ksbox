@@ -1,6 +1,8 @@
 //! A small SMB2/3 file server to embed in another program: each share is
 //! a folder on the host, one account logs in with NTLMv2, and every
-//! response is signed (what Windows 11 24H2's client requires).
+//! response is signed (what Windows 11 24H2's client requires). A client
+//! that offers no SMB2 (Windows 98, XP) gets SMB1's `NT LM 0.12`
+//! (`smb1`), where any account logs in.
 //!
 //! It speaks dialects 2.0.2 through 3.1.1 without encryption, oplocks,
 //! write or handle caching, durable handles or DFS. It grants
@@ -24,6 +26,7 @@ mod fs;
 mod lease;
 mod ntlm;
 mod rpc;
+mod smb1;
 mod spnego;
 mod status;
 mod wire;

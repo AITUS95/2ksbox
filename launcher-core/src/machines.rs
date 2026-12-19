@@ -345,7 +345,7 @@ pub fn details(machine: &Machine, shader: String) -> Vec<DetailGroup> {
         input.push(("Clipboard", on_off(machine.clipboard)));
     }
     let mut network = rows(vec![("Networking", on_off(machine.network))]);
-    if machine.family.is_modern() && machine.shared_folder.is_some() {
+    if machine.family.shares_folder() && machine.shared_folder.is_some() {
         network.push(file("Shared folder", machine.shared_folder.as_ref()));
     }
     let mut system = vec![
