@@ -154,8 +154,10 @@ live in its track doc; fixed things leave this list.
   `D3DSWAPEFFECT_COPY`, and `d3d9.dll` refuses COPY with multisampling
   (`D3DERR_INVALIDCALL`), so the game fell back to none and reset the
   slider. The driver now claims the bit, and D3DMULTISAMPLE_NONMASKABLE's
-  quality levels are real sample counts (`d3dpt_ms_samples`; before, a
-  NONMASKABLE surface was made with no multisampling at all). Its
+  quality levels are real sample counts, the host's 2 / 4 / 8 / 16 when
+  its executor reports them (`d3dpt_ms_samples`, `d3d_ms_counts`; before,
+  a NONMASKABLE surface was made with no multisampling at all, and the
+  game's slider had only off and 4x). Its
   "Shadow detail" is greyed out for any PCI vendor but a known maker's:
   the machine's "Present the graphics card to games as NVIDIA"
   (`Machine::nvidia_id`, `-device d3dpt-vga,nvidia-id=on`, PCI vendor
