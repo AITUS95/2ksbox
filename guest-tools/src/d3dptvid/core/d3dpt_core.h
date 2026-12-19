@@ -67,8 +67,22 @@
 #define D3DDEVCAPS_HWVERTEXBUFFER_ 0x02000000
 #define D3DDEVCAPS_HWINDEXBUFFER_  0x04000000
 #define D3DCAPS2_FULLSCREENGAMMA_  0x00020000
+#define D3DCAPS3_ALPHA_FULLSCREEN_FLIP_OR_DISCARD_ 0x00000020
 #define DDSCAPS2_VERTEXBUFFER_ 0x02000000
 #define DDSCAPS3_MULTISAMPLE_MASK_ 0x1f   /* ddsCapsEx.dwCaps3: a multisampled surface's sample count */
+#define DDSCAPS3_MULTISAMPLE_QUALITY_SHIFT_ 5   /* ddsCapsEx.dwCaps3 bits 5-7: the quality level (DX9) */
+
+/* The sample counts the format list offers (core_caps.c), lowest first:
+ * D3DMULTISAMPLE_NONMASKABLE's quality level n is the n-th of them, as
+ * GETMULTISAMPLEQUALITYLEVELS counts them */
+#define D3DPT_MS_COUNTS_N 2
+static __inline ULONG d3dpt_ms_samples(ULONG type, ULONG quality)
+{
+    static const ULONG counts[D3DPT_MS_COUNTS_N] = { 2, 4 };
+
+    if (type == 1) return counts[quality < D3DPT_MS_COUNTS_N ? quality : D3DPT_MS_COUNTS_N - 1];
+    return (type >= 2 && type <= 16) ? type : 0;
+}
 #define DDSCAPS3_LIGHTWEIGHTMIPMAP_ 0x400 /* ddsCapsEx.dwCaps3: the driver keeps a texture's mip levels inside its one surface (DX9) */
 #define D3DSTREAMSOURCE_INDEXEDDATA_  0x40000000u   /* d3d9types.h: SetStreamSourceFreq's two kinds */
 #define D3DSTREAMSOURCE_INSTANCEDATA_ 0x80000000u

@@ -14,7 +14,7 @@ use launcher_core::bundle::{Accel, Boot, CpuSpeed, Family, Optimization};
 use launcher_core::shader_library::{self, ProfileEntry};
 use launcher_core::wizard::{
     AccelNote, DISK_FILTER, FLOPPY_FILTER, Field, Form, MEDIA_FILTER, SOUNDFONT_FILTER, Section,
-    VOODOO2_LABEL, VOODOO2_UNDITHER_LABEL, HOST_DRIVE_FIRST_LABEL,
+    VOODOO2_LABEL, VOODOO2_UNDITHER_LABEL, NVIDIA_ID_LABEL, HOST_DRIVE_FIRST_LABEL,
 };
 use mitsuami::core::{CurrentWindow, Ui};
 use mitsuami::prelude::*;
@@ -623,6 +623,14 @@ fn DisplayPage() -> impl View {
                         @reset=move |()| wiz.edit(Form::reset_d3d9)
                     />
                     <AccelLine note=get(wiz, |f| accel(f.d3d9_note()))/>
+                </Column>
+            </Show>
+            <Show when=get(wiz, Form::nvidia_id_applies)>
+                <Column gap=Spacing::Md>
+                    <Checkbox checked=get(wiz, Form::nvidia_id) @change=move |on| wiz.edit(|f| f.choose_nvidia_id(on))>
+                        {NVIDIA_ID_LABEL}
+                    </Checkbox>
+                    <Note text=get(wiz, |f| joined(f.nvidia_id_notes()))/>
                 </Column>
             </Show>
             <Show when=get(wiz, Form::voodoo2_applies)>

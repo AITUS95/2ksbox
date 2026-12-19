@@ -338,6 +338,12 @@ void d3d_caps_init(d3dpt_core *p)
     if (p->gamma) {
         c8->Caps2 |= D3DCAPS2_FULLSCREENGAMMA_;     /* SetGammaRamp reaches the adapter's GAMMA block (register set v5) */
     }
+    /* alpha blending holds in a full-screen FLIP / DISCARD chain (it is a
+     * host render state, whatever the swap effect). Every DX9 card of the
+     * era says so, and games read its absence as a card that needs COPY:
+     * NFS Most Wanted then asks for COPY with its anti-aliasing, which
+     * d3d9.dll refuses (multisampling wants DISCARD), and drops it */
+    c8->Caps3 = D3DCAPS3_ALPHA_FULLSCREEN_FLIP_OR_DISCARD_;
     c8->PresentationIntervals = D3DPRESENT_INTERVAL_ONE | D3DPRESENT_INTERVAL_IMMEDIATE;
     c8->DevCaps = c->dwDevCaps | D3DDEVCAPS_PUREDEVICE;
     /* vertex / index buffers in video memory (v9): the runtime creates

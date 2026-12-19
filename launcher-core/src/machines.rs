@@ -317,6 +317,9 @@ pub fn details(machine: &Machine, shader: String) -> Vec<DetailGroup> {
     }
     if video == Some(Video::D3dpt) {
         display.push(("Direct3D", machine.d3d9.unwrap_or(D3d9::Auto).label().to_owned()));
+        if machine.nvidia_id {
+            display.push(("Card maker games see", "NVIDIA".to_owned()));
+        }
     }
     let voodoo = match (machine.voodoo2, machine.voodoo2_undither) {
         (true, true) => "On, with the Voodoo3 undither filter".to_owned(),

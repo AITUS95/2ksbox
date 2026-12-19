@@ -53,7 +53,15 @@ Win98 (`guest-tools/version.sh`; dxdiag's "Main Driver" version is
   shutdown text work because `HwResetHw` returns FALSE and videoprt's
   int10 puts the core back into mode 3. The id is 1234:3d00 (the
   QEMU/Bochs pseudo vendor, our device id), matched as
-  `PCI\VEN_1234&DEV_3D00`.
+  `PCI\VEN_1234&DEV_3D00`. With `nvidia-id=on` the vendor is NVIDIA's
+  10de (still device 3d00, which no NVIDIA driver lists): XP's
+  `d3d9.dll` reports the hardware ID's vendor as
+  `D3DADAPTER_IDENTIFIER9.VendorId`, and some games gate a feature on a
+  maker they know (NFS Most Wanted's shadows). Every INF (XP, 98, WDDM)
+  also matches `PCI\VEN_10DE&DEV_3D00`, the miniport retries
+  `VideoPortGetAccessRanges` with it, the 9x VxD's bus scan and `DRVINST`
+  take either; the launcher's "Present the graphics card to games as
+  NVIDIA" (`Machine::nvidia_id`).
 - **`bar64=on`** (Windows 11 on Arm only, track M25) makes VRAM a 64-bit
   BAR 0 (slots 0 and 1) and moves the registers to BAR 2, so the
   firmware can place VRAM above 4 GiB; only the WDDM kernel driver reads
@@ -221,6 +229,7 @@ is checked.
 | `zero-copy=off` | flips are read back into VRAM and pushed from there, as before 2026-10-23; on (the default) a Windows, macOS or Linux host's player gets them through its scanout ring on the GPU (M26, above) |
 | `async=off` | with `irq=on`, no `CAP_ASYNC` (register set v15): every batch runs inside its doorbell, the A/B. On (the default, 2026-11-27, track M25) the WDDM driver kicks its render batches to the device's thread and their fences come by `IRQ_DMA`; the WDDM driver's service key `Async` = 0 turns it off from the guest |
 | `msaa=<mask>` | the host's multisample counts offered to the guest (register set v16), ANDed with this: bits 0-3 2x 4x 8x 16x up to 64-bit formats, 4-7 for 128-bit ones; `0` none, `0x33` 2x and 4x only (a weaker host's, the A/B); `0xff` the default |
+| `nvidia-id=on` | PCI vendor 10de in place of 1234 (device and subsystem unchanged): games read an NVIDIA card (`D3DADAPTER_IDENTIFIER9.VendorId`). A hardware change the guest re-detects; the launcher's "Present the graphics card to games as NVIDIA" ("Shape" above) |
 | `overlay=off` | no `CAP_OVERLAY`: the XP driver offers DirectDraw no overlay, as before (the A/B). On (the default) a YUY2 / UYVY overlay is mixed over the primary at scan-out ("The video overlay" below) |
 | `ring-slots=N` | the scanout ring's images, 2 to 8 (5): a flip finding every one held by the player, or one holding another page's newest frame, is read back; with 3, Windows 11's DWM at 2560x1676 on the Mac read half its frames back (M26) |
 
@@ -1488,6 +1497,16 @@ n − 1 for n samples). `ddflags=0x8000000` (`DDF_NO_MSAA`).
   (`DDSCAPS3_MULTISAMPLE_MASK`) and puts it in the `VRAM_SURFACE` caps
   (`D3DPT_VS_SAMPLES`, bits 8..12) of a target, depth buffer or
   flip-chain member. VRAM holds only the resolved image.
+- **DX9's NONMASKABLE** (type 1) has one quality level per sample count
+  (`GETMULTISAMPLEQUALITYLEVELS`), and level n is the n-th count, 2 then
+  4 (`d3dpt_ms_samples`, the quality in `dwCaps3` bits 5-7; the WDDM
+  driver's `MultisampleQuality`). Until 2026-12-19 such a surface was made
+  with no multisampling at all.
+- **DISCARD.** `d3d9.dll` refuses a multisampled device whose swap effect
+  is not `D3DSWAPEFFECT_DISCARD` (`D3DERR_INVALIDCALL`). `D3DCAPS3` claims
+  `ALPHA_FULLSCREEN_FLIP_OR_DISCARD`, as every DX9 card did: without it
+  NFS Most Wanted chose COPY, its anti-aliasing failed that check, and it
+  reset its slider to off.
 - **The host** creates the target and its depth buffer multisampled when
   DXVK has the count (`CheckDeviceMultiSampleType`, else plainly, logged
   once) and resolves (`StretchRect`, `resolved()`) before every readback.
