@@ -443,7 +443,13 @@ DHPDEV APIENTRY DrvEnablePDEV(DEVMODEW *pdm, LPWSTR pwszLogAddress, ULONG cPat,
         return NULL;
     }
     p->hpal = d.hpalDefault;
-    d.flGraphicsCaps2 = GCAPS2_CHANGEGAMMARAMP;    /* DrvIcmSetDeviceGammaRamp: the adapter's GAMMA block (v5) */
+    /* DrvIcmSetDeviceGammaRamp: the adapter's GAMMA block (v5). And
+     * pointers with per-pixel alpha (SPS_ALPHA) reach DrvSetPointerShape,
+     * the sprite: without ALPHACURSOR win32k draws such a pointer itself,
+     * into the primary in VRAM, where a Direct3D game's frames cover it
+     * (Crysis's menu pointer, hidden while still and flickering while
+     * moving; doc 15 "The hardware cursor"). */
+    d.flGraphicsCaps2 = GCAPS2_CHANGEGAMMARAMP | GCAPS2_ALPHACURSOR;
     *pdi = d;
 
     return (DHPDEV)p;
@@ -913,7 +919,9 @@ static DWORD APIENTRY DdMapMemory(PDD_MAPMEMORYDATA d)
 
     sh.ProcessHandle = d->hProcess;
     sh.ViewOffset = 0;
-    sh.ViewSize = p->core.fb_len;
+    /* the heap and the cursor below its end, not the command window
+     * above it: every byte here is the process's address space */
+    sh.ViewSize = heap_end(&p->core);
     if (d->bMap) {
         sh.RequestedVirtualAddress = NULL;
         if (EngDeviceIoControl(p->hDriver, IOCTL_VIDEO_SHARE_VIDEO_MEMORY, &sh, sizeof(sh),

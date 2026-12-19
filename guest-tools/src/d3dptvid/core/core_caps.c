@@ -346,6 +346,14 @@ void d3d_caps_init(d3dpt_core *p)
      * d3d9.dll refuses (multisampling wants DISCARD), and drops it */
     c8->Caps3 = D3DCAPS3_ALPHA_FULLSCREEN_FLIP_OR_DISCARD_;
     c8->PresentationIntervals = D3DPRESENT_INTERVAL_ONE | D3DPRESENT_INTERVAL_IMMEDIATE;
+    /* a colour hardware cursor at every resolution, as a GeForce says,
+     * when the adapter has the CURSOR registers (v4). d3d9.dll then shows
+     * a SetCursorProperties image of the system pointer's size through
+     * GDI's pointer, which is the driver's sprite; any other size, or no
+     * caps, it draws itself into the frame (doc 15 "The hardware cursor") */
+    if (p->regs && (p->regs[D3DPT_FB_REG_CAPS / 4] & D3DPT_FB_CAP_CURSOR)) {
+        c8->CursorCaps = D3DCURSORCAPS_COLOR_ | D3DCURSORCAPS_LOWRES_;
+    }
     c8->DevCaps = c->dwDevCaps | D3DDEVCAPS_PUREDEVICE;
     /* vertex / index buffers in video memory (v9): the runtime creates
      * D3DPOOL_DEFAULT buffers through the buffer callbacks with

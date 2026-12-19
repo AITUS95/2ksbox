@@ -165,6 +165,48 @@ live in its track doc; fixed things leave this list.
   proxy logging the game's queries, headless on a copy of an Italian XP;
   played by hand by the user (2026-12-19).
 
+- **Crysis on XP: the crash at a new game, the menu's pointer**
+  (2026-12-19). At its highest settings it closed after the first
+  level's "press any key" (`CryRenderD3D9.dll` +0x6b407 in the user's
+  report), with or without anti-aliasing. Found under `ntsd` on a copy
+  of the user's disk: its four 704 KiB dynamic vertex buffers fail, and
+  its unchecked `Lock` hands `memcpy` a NULL. Two causes, one per board
+  size. With the device's default 128 MiB the DirectDraw heap is 62 MiB
+  and `CreateVertexBuffer` answers `D3DERR_OUTOFVIDEOMEMORY`. With 512
+  MiB the buffers are made but every `Lock` answered
+  `D3DERR_DRIVERINTERNALERROR`: `DdMapMemory` mapped the whole board
+  into the game, and Crysis's 2 GB had no 512 MiB hole ("share video
+  memory failed"). The driver now maps the heap only, at most 256 MiB
+  (`D3DPT_HEAP_MAX`, `core_flip.c`); the machine gets "512 MB of video
+  memory" (`Machine::vram_512`, XP only, off unless picked; the `vram`
+  check). 256 is not a choice: SeaBIOS puts a 256 MiB BAR at
+  0xE0000000, under the OpenGL pass-through's fixed windows at
+  0xEA000000, which hide the command window, so Direct3D never starts
+  (a 512 MiB BAR goes to 0xC0000000). Headless on 512 the level loads
+  and plays on past the key. Its 8x anti-aliasing still logs "Cannot
+  create MSAA render-target" and plays without it.
+  Its menu pointer was hidden while still and flickered while moving.
+  It is a Windows pointer, 41x39 with per-pixel alpha, not Direct3D's
+  (`SetCursorProperties` is never called): the driver did not claim
+  `GCAPS2_ALPHACURSOR`, so win32k drew it itself into the primary in
+  VRAM, which the host's frames cover except where it had just moved
+  (the executor's "untracked guest pixels"). The driver now claims it
+  and the pointer is the device's sprite (headless: no untracked
+  pixels, "cursor 41x39 hot 3,3 defined"). The driver also claims
+  `D3DCURSORCAPS_COLOR | LOWRES`, as a GeForce does, so a
+  `SetCursorProperties` image of the system pointer's size goes the
+  same way (doc 15 "The hardware cursor"). The user played past the
+  crash on 512 MB, and the videos that played black now play. The
+  driver is not in a guest-tools ISO yet (this host's mingw lacks
+  `-mcrtdll`). The user played the pointer by hand. Loading a saved
+  game from the main menu closed it at about 80 %, in `d3d9.dll`
+  (a `memcpy` to 0x38 from `RESPONSEQUERY`'s parser, called while
+  `CryRenderD3D9` releases its buffers): the level unload ends its event
+  query and deletes it in the same DP2 call, and the driver still wrote
+  the response, for an id the runtime had freed. `DELETEQUERY` now drops
+  it (`core_dp2.c` `resp_drop`; doc 15 "Queries"). Headless the same
+  load reaches "press any key"; not yet played by hand.
+
 - **Vice City slow on a Windows host on 1.3.0** (the user, 2026-12-16).
   On the Mac the 1.3.0 slowdown was KosmicKrisp (Mesa patch 02), which a
   Windows host does not use; there it is not yet measured or explained.

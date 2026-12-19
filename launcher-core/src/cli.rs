@@ -426,6 +426,13 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
                 Some("nonvidia") => form.choose_nvidia_id(false),
                 Some(x) => panic!("the card's maker is nvidia or nonvidia, not {x}"),
             }
+            // The 512 MiB board (`Machine::vram_512`).
+            match args.next().as_deref() {
+                None | Some("-") => {}
+                Some("vram512") => form.choose_vram_512(true),
+                Some("vram128") => form.choose_vram_512(false),
+                Some(x) => panic!("the video memory is vram512 or vram128, not {x}"),
+            }
             match form.submit(&library::dir().unwrap_or_default()) {
                 Some(saved) => println!("{}", saved.display()),
                 None => panic!("save bundle: {}", form.error.unwrap_or_default()),

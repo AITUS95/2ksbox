@@ -1334,6 +1334,18 @@ pub struct Machine {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nvidia_id: bool,
 
+    /// 512 MiB of video memory on our adapter in place of the default
+    /// 128 (`vgamem_mb=512`), on XP only. The default leaves the
+    /// DirectDraw heap about 62 MiB once the Direct3D window has its 64,
+    /// and Crysis, a 256 MB-card game, fails to create its vertex buffers
+    /// in it and crashes at a new game (doc 15). Not 256: SeaBIOS puts a
+    /// 256 MiB BAR at 0xE0000000, under the OpenGL pass-through's fixed
+    /// windows at 0xEA000000, which hide the Direct3D window; a 512 MiB
+    /// BAR goes to 0xC0000000, below them. The guest maps 256 MiB of it
+    /// into a game at most (`D3DPT_HEAP_MAX`). Off unless picked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vram_512: bool,
+
     /// What a host gamepad does for this machine (`Pad`). Absent = that
     /// family's default, which is `Pad::None` everywhere, so a bundle
     /// written before this field existed still ignores a gamepad.
@@ -1676,6 +1688,7 @@ impl Machine {
             video: default_video(family),
             d3d9: Some(D3d9::Auto),
             nvidia_id: false,
+            vram_512: false,
             sound: Some(default_sound(family)),
             music: Some(default_music(family)),
             soundfont: None,
@@ -1978,6 +1991,10 @@ impl Machine {
                 // it always was.
                 if self.nvidia_id {
                     dev.push_str(",nvidia-id=on");
+                }
+                // The bigger board (`Machine::vram_512`), XP's alone.
+                if self.vram_512 && self.family == Family::Xp {
+                    dev.push_str(",vgamem_mb=512");
                 }
                 // Windows 7's WDDM driver needs the adapter's interrupt:
                 // dxgkrnl starts no adapter without one (track M18). XP

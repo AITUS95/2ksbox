@@ -805,6 +805,33 @@ cpus_check() { # the processor count: XP and 7 under hardware virtualization, Wi
   return $rc
 }
 
+vram_check() { # the 512 MiB board (Machine::vram_512): XP on our adapter only (doc 15)
+  local rc=0 dir="$OUT/vram" xp w98 o
+  rm -rf "$dir"; mkdir -p "$dir/library"
+  export LAUNCHER_LIBRARY_DIR="$dir/library" LAUNCHER_DISC_LIBRARY="$dir/discs.toml"
+  export LAUNCHER_SHADER_PROFILES_DIR="$dir/profiles"
+  : >"$dir/disk.qcow2"
+  # the 20th field after the bundle is the board
+  edit() { $LAUNCHERX --wizard-edit "$1" - - - - - - - - - - - - - - - - - - - "$2" >/dev/null 2>&1; }
+  dev() { $LAUNCHERX --print-args "$1" | grep -o -- 'd3dpt-vga[^ ]*'; }
+  xp="$($LAUNCHERX --new xp XP "$dir/disk.qcow2")" || { echo "--new xp failed"; return 1; }
+  case "$(dev "$xp")" in *vgamem_mb*) echo "a new XP machine has $(dev "$xp")"; rc=1;; esac
+  edit "$xp" vram512 || { echo "--wizard-edit vram512 failed"; return 1; }
+  case "$(dev "$xp")" in *,vgamem_mb=512*) ;; *) echo "XP with vram512: '$(dev "$xp")'"; rc=1;; esac
+  grep -qx "vram_512 = true" "$xp" || { echo "no vram_512 in the bundle"; rc=1; }
+  o="$($LAUNCHERX --machine-details "$xp" 2>&1)"
+  grep -q $'\tVideo memory\t512 MB' <<<"$o" || { echo "XP details have no Video memory row"; rc=1; }
+  edit "$xp" vram128 || { echo "--wizard-edit vram128 failed"; return 1; }
+  case "$(dev "$xp")" in *vgamem_mb*) echo "XP back at 128 still has $(dev "$xp")"; rc=1;; esac
+  grep -q '^vram_512' "$xp" && { echo "vram128 left vram_512 in the bundle"; rc=1; }
+  # Windows 98's driver keeps the default board, whatever is asked.
+  w98="$($LAUNCHERX --new win98 W98 "$dir/disk.qcow2")" || { echo "--new win98 failed"; return 1; }
+  edit "$w98" vram512 || { echo "--wizard-edit win98 failed"; return 1; }
+  case "$(dev "$w98")" in *vgamem_mb*) echo "Windows 98 has $(dev "$w98")"; rc=1;; esac
+  grep -q '^vram_512' "$w98" && { echo "Windows 98's bundle has vram_512"; rc=1; }
+  return $rc
+}
+
 clone_check() { # "Clone…", from the model to a disk our QEMU reads (doc 07)
   local rc=0 dir="$OUT/clone" img=$QIMG io=$QIO
   local bundle disk copy copy_disk o args outside twin sock qpid i
@@ -3029,6 +3056,7 @@ host_stage() {
     run_check drive drive.log drive_check || true
     run_check machine-details machine-details.log machinedetails_check || true
     run_check cpus cpus.log cpus_check || true
+    run_check vram vram.log vram_check || true
     run_check installer installer.log installer_check || true
     if command -v bwrap >/dev/null; then
       run_check accel-choices accel-choices.log accelchoices_check || true
