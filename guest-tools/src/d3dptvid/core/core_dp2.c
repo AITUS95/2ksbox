@@ -1004,6 +1004,29 @@ static void resp_add(d3dpt_core *p, ULONG id, ULONG value)
     p->resp_n++;
 }
 
+/* DELETEQUERY: a response still waiting in this call for the query goes
+ * too. The runtime frees the query when it builds the token, and its
+ * parser looks every response's id up and copies the data into what it
+ * finds: one for a deleted query was a write through NULL in d3d9.dll
+ * (Crysis, loading a saved game from the main menu: its level unload
+ * ends a query and deletes it in one batch; doc 15) */
+static void resp_drop(d3dpt_core *p, ULONG id)
+{
+    ULONG r, k = 0;
+
+    for (r = 0; r < p->resp_len; r += 3) {
+        if (p->resp[2 + r] == id) {
+            p->resp_n--;
+            continue;
+        }
+        p->resp[2 + k] = p->resp[2 + r];
+        p->resp[2 + k + 1] = p->resp[2 + r + 1];
+        p->resp[2 + k + 2] = p->resp[2 + r + 2];
+        k += 3;
+    }
+    p->resp_len = k;
+}
+
 /* ISSUEQUERY: id, flags (D3DISSUE_END 1, D3DISSUE_BEGIN 2) */
 static void walk_query_issue(DP2WALK *w, const ULONG *b)
 {
@@ -1519,6 +1542,7 @@ static BOOL walk(DP2WALK *w)
                 for (i = 0; i < count; i++) {
                     ULONG k = query_find(w->p, (ULONG)w->ctx, ((const ULONG *)q)[i]);
                     if (k != ~0u) query_release(w->p, k);
+                    resp_drop(w->p, ((const ULONG *)q)[i]);
                 }
             }
             break;

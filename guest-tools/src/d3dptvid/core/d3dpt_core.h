@@ -68,6 +68,10 @@
 #define D3DDEVCAPS_HWINDEXBUFFER_  0x04000000
 #define D3DCAPS2_FULLSCREENGAMMA_  0x00020000
 #define D3DCAPS3_ALPHA_FULLSCREEN_FLIP_OR_DISCARD_ 0x00000020
+/* the most VRAM a process maps (core_flip.c heap_end) */
+#define D3DPT_HEAP_MAX 0x10000000u
+#define D3DCURSORCAPS_COLOR_ 0x00000001     /* a colour hardware cursor */
+#define D3DCURSORCAPS_LOWRES_ 0x00000002    /* ... in modes below 400 lines too */
 #define DDSCAPS2_VERTEXBUFFER_ 0x02000000
 #define DDSCAPS3_MULTISAMPLE_MASK_ 0x1f   /* ddsCapsEx.dwCaps3: a multisampled surface's sample count */
 #define DDSCAPS3_MULTISAMPLE_QUALITY_SHIFT_ 5   /* ddsCapsEx.dwCaps3 bits 5-7: the quality level (DX9) */

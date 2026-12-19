@@ -40,6 +40,8 @@ pub const SHADER_DEFAULT_LABEL: &str = "(default)";
 pub const VOODOO2_LABEL: &str = "3dfx Voodoo 2";
 /// The checkbox for `Machine::nvidia_id`.
 pub const NVIDIA_ID_LABEL: &str = "Present the graphics card to games as NVIDIA";
+/// The checkbox for `Machine::vram_512`.
+pub const VRAM_512_LABEL: &str = "512 MB of video memory";
 /// The drive-order checkbox (`Form::host_drive_first`).
 pub const HOST_DRIVE_FIRST_LABEL: &str = "Real drive first";
 /// The checkbox beside it (`Form::voodoo2_undither`).
@@ -187,6 +189,8 @@ pub struct Form {
     d3d9: D3d9,
     /// `Machine::nvidia_id`: our adapter shown to games as an NVIDIA card.
     nvidia_id: bool,
+    /// `Machine::vram_512`: the 512 MiB board, XP only.
+    vram_512: bool,
     /// Whether the adapter in the field is one somebody picked, the way
     /// `ram_chosen` works for the memory. Until it is, switching family
     /// moves it to the new family's default. Once it is, it survives the
@@ -340,6 +344,7 @@ impl Default for Form {
             video_chosen: false,
             d3d9: D3d9::Auto,
             nvidia_id: false,
+            vram_512: false,
             sound: bundle::default_sound(Family::Win98),
             sound_chosen: false,
             music: bundle::default_music(Family::Win98),
@@ -442,6 +447,7 @@ impl Form {
             video_chosen: true,
             d3d9: machine.d3d9.unwrap_or(D3d9::Auto),
             nvidia_id: machine.nvidia_id,
+            vram_512: machine.vram_512,
             sound: machine.effective_sound(),
             sound_chosen: true,
             music: machine.effective_music(),
@@ -1409,6 +1415,32 @@ impl Form {
         }
     }
 
+    pub fn vram_512(&self) -> bool {
+        self.vram_512
+    }
+
+    pub fn choose_vram_512(&mut self, on: bool) {
+        self.vram_512 = on;
+    }
+
+    /// XP on our adapter only: the 32-bit driver tested with it. Windows
+    /// 11 always has 512 already, and 98's driver keeps the default.
+    pub fn vram_512_applies(&self) -> bool {
+        self.d3d9_applies() && self.family == Family::Xp
+    }
+
+    /// What the checkbox does, and what it costs.
+    pub fn vram_512_notes(&self) -> &'static [&'static str] {
+        if self.vram_512 {
+            &[
+                "Games get about 250 MB of video memory, what a 256 MB card of the era offered. Crysis needs it.",
+                "The board takes 512 MB of the host's memory while the machine runs.",
+            ]
+        } else {
+            &["Games get about 60 MB of video memory, enough for games up to about 2006."]
+        }
+    }
+
     /// The line under the picker: what the entry in the field means.
     /// For `Auto`, the only entry that asks the host anything, it is
     /// only what this host will do with it, the host's own headline and
@@ -1942,6 +1974,7 @@ impl Form {
                 video: None,
                 d3d9: None,
                 nvidia_id: false,
+                vram_512: false,
                 sound: None,
                 music: None,
                 soundfont: None,
@@ -1996,6 +2029,7 @@ impl Form {
         machine.d3d9 = Some(self.d3d9);
         // Kept only with our adapter, the one device it is a property of.
         machine.nvidia_id = self.nvidia_id && self.video == Video::D3dpt;
+        machine.vram_512 = self.vram_512 && self.vram_512_applies();
         // Written out explicitly, like the accelerator: what the form
         // showed is what the machine gets, even when it is the family's
         // default. A bundle that names its card is not changed under the

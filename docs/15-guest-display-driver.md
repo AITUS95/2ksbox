@@ -311,12 +311,19 @@ This is what `ddraw.dll` → `dxg.sys` sees behind the display driver.
   fallback.
 - **VRAM behind the primary is one linear heap.** `DrvGetDirectDrawInfo`
   reports it as `VIDMEM_ISLINEAR`, from the primary size rounded to 4 KiB
-  up to 16 KiB below the command window, where the cursor image lives.
-  dxg's heap manager places every DirectDraw surface; the driver never
-  allocates.
+  up to 16 KiB below the command window, where the cursor image lives,
+  and never past 256 MiB (`D3DPT_HEAP_MAX`). dxg's heap manager places
+  every DirectDraw surface; the driver never allocates.
 - **The callbacks.**
   - `DdMapMemory` maps VRAM into the game's process through the
-    miniport's `IOCTL_VIDEO_SHARE_VIDEO_MEMORY`.
+    miniport's `IOCTL_VIDEO_SHARE_VIDEO_MEMORY`: the heap only, not the
+    command window above it. The view is one piece of the process's 2
+    GB, so the heap stops at 256 MiB, the aperture a GeForce of the era
+    mapped: on a 512 MiB board (`vgamem_mb=512`, the launcher's "512 MB
+    of video memory", XP only) the whole board's view failed in Crysis
+    and every `Lock` of a video-memory buffer with it. Not 256: that BAR
+    lands at 0xE0000000, under the OpenGL pass-through's fixed windows
+    at 0xEA000000, which hide the command window.
   - `DdCanCreateSurface` accepts the formats the host mirrors.
   - `DdFlip` writes the target's VRAM offset into OFFSET once: a real
     page flip that copies nothing.
@@ -544,6 +551,19 @@ adds the sprite every card of the era had.
   GDI keeps those. `DrvMovePointer` writes CURSOR_X / Y and
   CURSOR_ENABLE (x = −1 hides). The driver sets `GCAPS_ASYNCMOVE`, and
   `DrvAssertMode(FALSE)` hides the sprite before the VGA text.
+- **Alpha pointers.** The driver claims `GCAPS2_ALPHACURSOR`, so a
+  pointer with per-pixel alpha reaches `DrvSetPointerShape` (`SPS_ALPHA`,
+  a 32 bpp colour surface and no mask) and becomes the sprite. Without
+  it win32k draws such a pointer itself into the primary in guest VRAM,
+  and over a Direct3D game the host's frames cover it except where it
+  has just moved: Crysis's 41x39 menu pointer was hidden while still and
+  flickered while moving.
+- **Direct3D's cursor.** Where the adapter has these registers the
+  driver's D3D caps claim `D3DCURSORCAPS_COLOR | D3DCURSORCAPS_LOWRES`,
+  as a GeForce's do (`core_caps.c`). `d3d9.dll` then shows a
+  `SetCursorProperties` image as a GDI pointer (`CreateIconIndirect`),
+  which reaches this sprite, but only an image of the system pointer's
+  size (`SM_CXCURSOR` x `SM_CYCURSOR`); any other it draws itself.
 - **Device.** CURSOR_DEFINE reads the image into a `QEMUCursor` for
   `dpy_cursor_define`; X / Y / ENABLE writes become `dpy_mouse_set`.
   Nothing is composited, so a QMP screendump shows no cursor, as with a
@@ -1662,7 +1682,12 @@ layer since M16 step 5, doc 19).
   per query; `d3d9.dll` 0x4fd75950). The occlusion count is the host's;
   an `ISSUEQUERY` starts a record, so the draws before it have run when
   its end asks for the count. Responses are written after the whole call
-  is walked, because they overwrite the commands.
+  is walked, because they overwrite the commands. A `DELETEQUERY` drops
+  its query's response still waiting in the call (`resp_drop`): the
+  runtime has freed the query by then, and its parser copies each
+  response into whatever its id looks up, so one for a deleted query was
+  a write through NULL in `d3d9.dll` (Crysis ends a query and deletes it
+  in one batch when a saved game loads from the main menu).
 - **Surfaces.** `d3d9.dll` registers a texture's system-memory copy
   with no pixel format (`DDRAWISURF_HASPIXELFORMAT` clear; a DXT1 one is
   its block rows' bytes wide), so the core marks it (`SURF.nopf`) and a

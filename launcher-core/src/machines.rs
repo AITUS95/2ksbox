@@ -16,7 +16,7 @@
 //! which is how every other window finds it again (doc 07, "How the
 //! launcher reaches a running machine").
 
-use crate::bundle::{self, D3d9, Machine, Music, Video};
+use crate::bundle::{self, D3d9, Family, Machine, Music, Video};
 use crate::wizard::{self, Section};
 use crate::{control, disc_library, library, player, shader_library};
 use std::collections::HashMap;
@@ -319,6 +319,9 @@ pub fn details(machine: &Machine, shader: String) -> Vec<DetailGroup> {
         display.push(("Direct3D", machine.d3d9.unwrap_or(D3d9::Auto).label().to_owned()));
         if machine.nvidia_id {
             display.push(("Card maker games see", "NVIDIA".to_owned()));
+        }
+        if machine.vram_512 && machine.family == Family::Xp {
+            display.push(("Video memory", "512 MB".to_owned()));
         }
     }
     let voodoo = match (machine.voodoo2, machine.voodoo2_undither) {
