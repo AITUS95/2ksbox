@@ -324,6 +324,14 @@ This is what `ddraw.dll` → `dxg.sys` sees behind the display driver.
     and every `Lock` of a video-memory buffer with it. Not 256: that BAR
     lands at 0xE0000000, under the OpenGL pass-through's fixed windows
     at 0xEA000000, which hide the command window.
+  - `DdGetAvailDriverMemory` (the Miscellaneous callbacks, 2026-12-19)
+    counts the board past the heap as the driver's own memory with none
+    of it free. DirectDraw adds that to its heap's figures, so
+    `GetAvailableVidMem`'s total is the board's (510 MB on 512) and the
+    free memory, and `GetAvailableTextureMem`, stay the heap's (254).
+    Crysis reads that total and keeps its High texture quality's cloud
+    atlas (`r_DynTexAtlasCloudsMaxSize` 32) only above 256 MB; at 252 it
+    set 24, and its menu showed the texture quality as Custom.
   - `DdCanCreateSurface` accepts the formats the host mirrors.
   - `DdFlip` writes the target's VRAM offset into OFFSET once: a real
     page flip that copies nothing.
@@ -1730,6 +1738,36 @@ layer since M16 step 5, doc 19).
   (v18): depth never comes back to VRAM, so the walker sends that BLT on
   as the runtime's token and the host runs DXVK's StretchRect on the two
   buffers.
+- **Multisampled DX9 targets** (2026-12-19). The render-capable DX9
+  formats (A2B10G10R10, A2R10G10B10, G16R16, A16B16G16R16 and the float
+  ones from R16F to G32R32F, not the 128-bit one) carry the sample counts
+  of `d3d_ms_counts` with NONMASKABLE, as a GeForce 8's. Crysis renders
+  HDR into an A16B16G16R16F target and makes its anti-aliased copy in the
+  same format; refused, it logged "Cannot create MSAA render-target (MSAA
+  switched off)" and saved its anti-aliasing as off whatever the menu
+  said. `DDF_NO_MSAA` drops these too.
+- **ATI2** (BC5, "3Dc", 2026-12-19). The NT layer lists it among its
+  FourCC codes (`bc45`; the 9x layer does not yet) and the DX9 list
+  offers it as a 2D texture, as a GeForce 8 and every Radeon since the
+  X800 did; DXVK samples it. `d3d9.dll` knows no such format, so the
+  entry carries `D3DFORMAT_OP_PIXELSIZE` and 8 bits a texel in
+  `dwPrivateFormatBitCount` (the `dwRGBBitCount` slot): without them it
+  made only DEFAULT-pool textures and refused the managed and system
+  ones (`D3DERR_INVALIDCALL`). Crysis makes its normal maps (`_ddn`) in
+  the managed pool; at the High texture quality each refusal sent the
+  texture back to its streamer, which read it from the paks again every
+  frame (76,000 failed `CreateTexture` a minute under `ntsd`): the level
+  stayed grey at 2.5 frames/s. Two pitches lie about the data. The
+  runtime registers the system-memory copy with no pixel format, texels
+  wide and high at a byte a texel, but the app writes the block rows
+  packed, each four times that long (`core_dp2.c` `pixelsize_levels`
+  and `walk_blt9` read it so, and leave out a level too small to hold
+  its blocks). DXVK locks an ATI texture with the width as its pitch,
+  as Windows gave the games, and lays it out packed (the executor's
+  `upload_texture` writes it packed). Either one read as given turned
+  block row n into row 4n: bands across Crysis's ground. ATI1 (BC4) is
+  not offered: the runtime refuses a 4-bit private format in those
+  pools. Neither has an sRGB read.
 - **Samplers.** A DX9 stage past the fixed function's eight is a sampler
   only: 8..15 for ps 2.0's sixteen, and **257..260 for the vertex
   samplers** (D3DVERTEXTEXTURESAMPLER0..3, seen in a trace; D3DFEAT9's

@@ -1327,11 +1327,36 @@ static const GUID guid_misc2callbacks = {
 static const GUID guid_parseunknown = {
     0x2e04ffa0, 0x98e4, 0x11d1, { 0x8c, 0xe1, 0x00, 0xa0, 0xc9, 0x06, 0x29, 0xa8 }
 };
+static const GUID guid_misccallbacks = {
+    0xefd60cc0, 0x49e7, 0x11d0, { 0x88, 0x9d, 0x00, 0xaa, 0x00, 0xbb, 0xb7, 0x6a }
+};
 /* GUID_DDStereoMode doubles as GUID_GetDriverInfo2 (DX8 DDI) when the data
  * carries the D3DGDI2 magic. A real stereo query is refused. */
 static const GUID guid_stereomode = {
     0xf828169c, 0xa8e8, 0x11d2, { 0xa1, 0xf2, 0x00, 0xa0, 0xc9, 0x83, 0xea, 0xf6 }
 };
+
+/* The video memory past the DirectDraw heap (D3DPT_HEAP_MAX keeps a
+ * 512 MB board's heap at 256 MB, core_flip.c heap_end), counted as the
+ * driver's own and none of it free: DirectDraw adds these to its heap's
+ * figures, so GetAvailableVidMem's total is the board's and its free
+ * memory stays the heap's. Crysis sizes its cloud atlas by that total and
+ * keeps the High texture quality's 32 only above 256 MB; with 252 it set
+ * 24, and its menu showed the texture quality as Custom. AGP memory
+ * (DDSCAPS_NONLOCALVIDMEM) has none. */
+static DWORD APIENTRY DdGetAvailDriverMemory(PDD_GETAVAILDRIVERMEMORYDATA d)
+{
+    PPDEV p = (PPDEV)d->lpDD->dhpdev;
+    ULONG end = heap_end(&p->core);
+
+    d->dwTotal = 0;
+    d->dwFree = 0;
+    if (!(d->DDSCaps.dwCaps & 0x20000000u) && p->core.fb_len > end) {
+        d->dwTotal = p->core.fb_len - end;
+    }
+    d->ddRVal = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}
 
 /* The runtime's GetDriverInfo2 queries: the core answers (core_caps.c) */
 static void gdi2_answer(PPDEV p, PDD_GETDRIVERINFODATA d)
@@ -1367,6 +1392,12 @@ static DWORD APIENTRY DdGetDriverInfo(PDD_GETDRIVERINFODATA d)
         nt.SetExclusiveMode = DdSetExclusiveMode;
         nt.FlipToGDISurface = DdFlipToGDISurface;
         info_copy(d, &nt, sizeof(nt));
+    } else if (guid_eq(&d->guidInfo, &guid_misccallbacks)) {
+        DD_MISCELLANEOUSCALLBACKS cb;
+        cb.dwSize = sizeof(cb);
+        cb.dwFlags = DDHAL_MISCCB32_GETAVAILDRIVERMEMORY;
+        cb.GetAvailDriverMemory = DdGetAvailDriverMemory;
+        info_copy(d, &cb, sizeof(cb));
     } else if (p->core.d3d && (ddflags(&p->core) & DDF_NO_D3D_INFO)) {
         d->ddRVal = DDERR_CURRENTLYNOTAVAIL;
     } else if (p->core.d3d && !(ddflags(&p->core) & DDF_NO_D3D_CB3) && guid_eq(&d->guidInfo, &guid_d3dcallbacks3)) {
@@ -1448,6 +1479,7 @@ BOOL APIENTRY DrvGetDirectDrawInfo(DHPDEV dhpdev, DD_HALINFO *pHalInfo, DWORD *p
     d3d_callbacks_init();       /* the NT layer's half: which functions dxg calls */
     p->core.gamma = !(ddflags(&p->core) & DDF_NO_GAMMA);   /* DrvIcmSetDeviceGammaRamp (v5): D3D8's FULLSCREENGAMMA */
     p->core.dx9 = TRUE;                                     /* the DirectX 9 face (M16): d3d9.dll's GETDDIVERSION / GETD3DCAPS9 */
+    p->core.bc45 = TRUE;                                    /* ATI2 among the FourCC codes (DrvGetDirectDrawInfo) */
     d3d_init(&p->core);
     *pdwNumHeaps = 1;
     /* The FOURCC surfaces DirectDraw may create at all. It checks this list
@@ -1455,11 +1487,11 @@ BOOL APIENTRY DrvGetDirectDrawInfo(DHPDEV dhpdev, DD_HALINFO *pHalInfo, DWORD *p
      * textures and the DX8 and DX9 formats with no DDPIXELFORMAT, which
      * the runtime creates as a FOURCC of its D3DFORMAT. The first call
      * asks for the count, the second for the codes. */
-    *pdwNumFourCCCodes = (p->core.d3d ? 15 : 0) + (ovl_cap(p) ? 2 : 0);
+    *pdwNumFourCCCodes = (p->core.d3d ? 16 : 0) + (ovl_cap(p) ? 2 : 0);
     if (pdwFourCC && ovl_cap(p)) {
         /* the overlay's YUV formats (d3dpt_ovl.h), at the end of the list */
-        pdwFourCC[p->core.d3d ? 15 : 0] = FOURCC_('Y', 'U', 'Y', '2');
-        pdwFourCC[p->core.d3d ? 16 : 1] = FOURCC_('U', 'Y', 'V', 'Y');
+        pdwFourCC[p->core.d3d ? 16 : 0] = FOURCC_('Y', 'U', 'Y', '2');
+        pdwFourCC[p->core.d3d ? 17 : 1] = FOURCC_('U', 'Y', 'V', 'Y');
     }
     if (pdwFourCC && p->core.d3d) {
         pdwFourCC[0] = 0x31545844;      /* 'DXT1' (FOURCC_ is defined further down) */
@@ -1473,6 +1505,7 @@ BOOL APIENTRY DrvGetDirectDrawInfo(DHPDEV dhpdev, DD_HALINFO *pHalInfo, DWORD *p
         pdwFourCC[6] = 36;
         pdwFourCC[7] = 67;
         for (i = 0; i < 7; i++) pdwFourCC[8 + i] = 110 + i;
+        pdwFourCC[15] = D3DFMT_ATI2_;   /* BC5 (core_caps.c, bc45) */
     }
 
     for (i = 0; i < sizeof(*pHalInfo) / 4; i++) ((ULONG *)pHalInfo)[i] = 0;

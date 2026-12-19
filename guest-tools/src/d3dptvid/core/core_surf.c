@@ -78,17 +78,41 @@ ULONG fmt_row_bytes(ULONG f, ULONG w)
     case D3DFMT_P8_: case D3DFMT_L8_: case D3DFMT_A4L4_: case D3DFMT_A8_: case D3DFMT_R3G3B2_:
         return w;
     default:
-        if (f == FOURCC_('D', 'X', 'T', '1')) return ((w + 3) / 4) * 8;
+        if (f == FOURCC_('D', 'X', 'T', '1') || f == D3DFMT_ATI1_) return ((w + 3) / 4) * 8;
         if (f == FOURCC_('D', 'X', 'T', '2') || f == FOURCC_('D', 'X', 'T', '3') ||
-            f == FOURCC_('D', 'X', 'T', '4') || f == FOURCC_('D', 'X', 'T', '5')) return ((w + 3) / 4) * 16;
+            f == FOURCC_('D', 'X', 'T', '4') || f == FOURCC_('D', 'X', 'T', '5') || f == D3DFMT_ATI2_) return ((w + 3) / 4) * 16;
         return 0;
     }
 }
 
 BOOL fmt_is_dxt(ULONG f)
 {
+    /* every 4x4-block format: the DXTs, and ATI1 / ATI2 (BC4 / BC5) */
     return f == FOURCC_('D', 'X', 'T', '1') || f == FOURCC_('D', 'X', 'T', '2') || f == FOURCC_('D', 'X', 'T', '3') ||
-           f == FOURCC_('D', 'X', 'T', '4') || f == FOURCC_('D', 'X', 'T', '5');
+           f == FOURCC_('D', 'X', 'T', '4') || f == FOURCC_('D', 'X', 'T', '5') || f == D3DFMT_ATI1_ || f == D3DFMT_ATI2_;
+}
+
+/* A block format d3d9.dll knows only by the bits of a texel it is given
+ * (D3DFORMAT_OP_PIXELSIZE, core_caps.c): ATI2. Its system-memory copy has
+ * no pixel format and is registered texels wide and high, its pitch the
+ * width at a byte a texel (Crysis locks it so), but what the app writes
+ * there is the block rows packed one after another, each four times that
+ * long. */
+BOOL fmt_is_pixelsize(ULONG f)
+{
+    return f == D3DFMT_ATI2_;
+}
+
+/* the block-row pitch to read such a copy's level of w x h texels with, or
+ * 0 when the level is smaller than its blocks (a 2x2 level holds four
+ * bytes, one block wants sixteen) and must not be read */
+ULONG surf_pixelsize_pitch(ULONG fmt, ULONG w, ULONG h)
+{
+    ULONG rb = fmt_row_bytes(fmt, w ? w : 1);
+
+    if (!w) w = 1;
+    if (!h) h = 1;
+    return rb * ((h + 3) / 4) <= w * h ? rb : 0;
 }
 
 /* the row pitch of a surface: dxg's lPitch, except that for a compressed

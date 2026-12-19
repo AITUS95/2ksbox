@@ -539,6 +539,29 @@ static void walk_volumeblt(DP2WALK *w, const ULONG *b)
     }
 }
 
+/* A no-pixel-format source of a PIXELSIZE block format (ATI2,
+ * fmt_is_pixelsize): each level's pitch made its packed block row, and the
+ * levels from the first one too small to hold its blocks left out (their
+ * target keeps what it had, as on the cards that offer the format). w and
+ * h are the target's level 0, which such a source takes. Returns the
+ * levels to copy */
+static ULONG pixelsize_levels(const SURF *src, ULONG fmt, ULONG w, ULONG h, SURF_LEVEL *slv, ULONG levels)
+{
+    ULONG lv, pitch;
+
+    if (!src->nopf || !fmt_is_pixelsize(fmt)) {
+        return levels;
+    }
+    for (lv = 0; lv < levels; lv++) {
+        pitch = surf_pixelsize_pitch(fmt, w >> lv, h >> lv);
+        if (!pitch) {
+            return lv;
+        }
+        slv[lv].pitch = pitch;
+    }
+    return levels;
+}
+
 /* TEXBLT: system memory -> the VRAM texture, every level (a cube's every
  * face, v11), then VRAM_DIRTY */
 static void blt_log(d3dpt_core *p, const char *what, const ULONG *b, ULONG n);
@@ -606,7 +629,7 @@ static void walk_texblt(DP2WALK *w, const ULONG *b)
      * format has a DXT's width in bytes per block row */
     {
         ULONG w0 = src->w;
-        if (src->nopf && fmt_is_dxt(dst->fmt) && fmt_row_bytes(dst->fmt, 4)) {
+        if (src->nopf && fmt_is_dxt(dst->fmt) && fmt_row_bytes(dst->fmt, 4) && !fmt_is_pixelsize(dst->fmt)) {
             w0 = src->w / fmt_row_bytes(dst->fmt, 4) * 4;
         }
         for (skip = 0; skip < 15 && (w0 >> skip) > dst->w && skip + 1 < src->levels; skip++) {
@@ -638,6 +661,7 @@ static void walk_texblt(DP2WALK *w, const ULONG *b)
                 slv[0].pitch = src->pitch;
             }
         }
+        levels = pixelsize_levels(src, dst->fmt, dst->w, dst->h, slv, levels);
         blt_levels(dst->fmt, sw, sh, slv, dst->w, dst->h, dst->cube->f[0], levels, b);
     } else if (dst->cube || src->cube) {
         /* a cube's root names the whole cube: the rectangle on every face
@@ -667,6 +691,7 @@ static void walk_texblt(DP2WALK *w, const ULONG *b)
             }
             if (lv) dlv[lv] = dst->lv[lv - 1];
         }
+        levels = pixelsize_levels(src, dst->fmt, dst->w, dst->h, slv, levels);
         blt_levels(dst->fmt, sw, sh, slv, dst->w, dst->h, dlv, levels, b);
     }
     if (!dst->sysmem) {
@@ -843,7 +868,11 @@ static void walk_blt9(DP2WALK *w, const ULONG *b, BOOL stretch)
         dfmt = sfmt;
     }
     ok = blt_level(src, b[5], &smem, &spitch, &sw, &sh);
-    if (ok && src->nopf && fmt_is_dxt(sfmt) && fmt_row_bytes(sfmt, 4)) {
+    if (ok && src->nopf && fmt_is_pixelsize(sfmt)) {
+        /* texels wide and high, its block rows packed (fmt_is_pixelsize) */
+        spitch = surf_pixelsize_pitch(sfmt, sw, sh);
+        ok = spitch != 0;
+    } else if (ok && src->nopf && fmt_is_dxt(sfmt) && fmt_row_bytes(sfmt, 4)) {
         /* a system-memory DXT surface with no pixel format: its width is
          * bytes per block row and its height block rows (d3d9.dll's) */
         ULONG w0 = src->w / fmt_row_bytes(sfmt, 4) * 4, h0 = src->h * 4;

@@ -183,8 +183,9 @@ live in its track doc; fixed things leave this list.
   0xE0000000, under the OpenGL pass-through's fixed windows at
   0xEA000000, which hide the command window, so Direct3D never starts
   (a 512 MiB BAR goes to 0xC0000000). Headless on 512 the level loads
-  and plays on past the key. Its 8x anti-aliasing still logs "Cannot
-  create MSAA render-target" and plays without it.
+  and plays on past the key. Its anti-aliasing logged "Cannot
+  create MSAA render-target" and played without it (fixed in the entry
+  below).
   Its menu pointer was hidden while still and flickered while moving.
   It is a Windows pointer, 41x39 with per-pixel alpha, not Direct3D's
   (`SetCursorProperties` is never called): the driver did not claim
@@ -205,7 +206,34 @@ live in its track doc; fixed things leave this list.
   query and deletes it in the same DP2 call, and the driver still wrote
   the response, for an id the runtime had freed. `DELETEQUERY` now drops
   it (`core_dp2.c` `resp_drop`; doc 15 "Queries"). Headless the same
-  load reaches "press any key"; not yet played by hand.
+  load reaches "press any key"; played by hand by the user.
+
+- **Crysis on XP: anti-aliasing, High textures** (2026-12-19, branch
+  `fix/crysis-graphics`, on top of the one above). Four faults, each in
+  doc 15's DX9 DDI section:
+  - **Anti-aliasing reset to off.** Crysis renders HDR into
+    A16B16G16R16F and makes its anti-aliased target in that format. The
+    driver claimed no sample counts on the DX9 formats ("Cannot create
+    MSAA render-target"). The render-capable ones now carry them.
+  - **High textures: grey and 2.5 frames/s.** The normal maps are ATI2
+    (3Dc), in the managed pool. The driver offered no ATI2, so every
+    `CreateTexture` failed and the streamer re-read the texture every
+    frame. The driver now offers ATI2 with `PIXELSIZE` (8 bits a texel),
+    without which `d3d9.dll` makes only DEFAULT-pool textures of it.
+  - **Bands across the ground**, which looked like shadows. Both
+    pitches of an ATI2 texture are the width, but the data is packed
+    block rows: the runtime's system-memory copy (the driver's TEXBLT)
+    and DXVK's lock (the executor's upload). Both now copy it packed;
+    a guest program drawing a known BC5 pattern reads back every block.
+  - **The texture quality shown as Custom.** Crysis sets its cloud atlas
+    to High's 32 only when DirectDraw's total video memory is above
+    256 MB, and the heap is capped there. `DdGetAvailDriverMemory` now
+    counts the rest of a 512 MB board, none of it free: the total is
+    510 MB, the free memory stays 254.
+  Headless at High textures and 4x anti-aliasing the first level's save
+  plays at 50-56 frames/s and `sys_RestoreSpec test` finds the texture
+  group at its spec. Played by hand by the user. Needs both the new
+  driver and the new executor.
 
 - **Vice City slow on a Windows host on 1.3.0** (the user, 2026-12-16).
   On the Mac the 1.3.0 slowdown was KosmicKrisp (Mesa patch 02), which a

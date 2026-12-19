@@ -578,8 +578,12 @@ static void use_ctx(Exec &x, Ddi &d, uint32_t h, Ctx &c) {
 
 /* --------------------------------------------------------------- formats */
 
+/* ATI1 / ATI2: BC4 / BC5 ("3Dc"), which DXVK's d3d9 creates and samples */
+static const uint32_t FMT_ATI1 = 0x31495441u, FMT_ATI2 = 0x32495441u;
+static bool fmt_ati(uint32_t f) { return f == FMT_ATI1 || f == FMT_ATI2; }
+/* every 4x4-block format: the DXTs and the two ATI ones */
 static bool fmt_dxt(uint32_t f) {
-    return f == D3DFMT_DXT1 || f == D3DFMT_DXT2 || f == D3DFMT_DXT3 || f == D3DFMT_DXT4 || f == D3DFMT_DXT5;
+    return f == D3DFMT_DXT1 || f == D3DFMT_DXT2 || f == D3DFMT_DXT3 || f == D3DFMT_DXT4 || f == D3DFMT_DXT5 || fmt_ati(f);
 }
 /* bytes of one row of w pixels (blocks for DXT); 0 = unknown format */
 static uint32_t fmt_row_bytes(uint32_t f, uint32_t w) {
@@ -605,6 +609,8 @@ static uint32_t fmt_row_bytes(uint32_t f, uint32_t w) {
     case D3DFMT_DXT2: case D3DFMT_DXT3: case D3DFMT_DXT4: case D3DFMT_DXT5:
         return ((w + 3) / 4) * 16;
     default:
+        if (f == FMT_ATI1) return ((w + 3) / 4) * 8;
+        if (f == FMT_ATI2) return ((w + 3) / 4) * 16;
         return 0;
     }
 }
@@ -981,6 +987,11 @@ static void upload_texture(Exec &x, Ddi &d, VramSurf &s) {
         uint32_t off = i ? s.levels[i - 1].a : s.d.offset, pitch = i ? s.levels[i - 1].b : s.d.pitch;
         uint32_t row = fmt_row_bytes(s.d.format, w), rows = fmt_rows(s.d.format, h);
         if (FAILED(s.cube ? s.cube->LockRect((D3DCUBEMAP_FACES)f, l, &lr, nullptr, 0) : s.tex->LockRect(l, &lr, nullptr, 0))) continue;
+        /* ATI1 / ATI2: DXVK answers the lock with the width as the pitch,
+         * as Windows' runtime gave the games of the era, but lays the
+         * blocks out packed; written at that pitch, block row n landed on
+         * row 4n (the level showed a quarter of itself, in bands) */
+        if (fmt_ati(s.d.format)) lr.Pitch = (INT)row;
         if (!expand || (bpp != 1 && bpp != 2 && bpp != 4)) {
             copy_rows(lr.pBits, lr.Pitch, x.vram + off, pitch, row < (uint32_t)lr.Pitch ? row : (uint32_t)lr.Pitch, rows);
         } else {
@@ -1556,6 +1567,7 @@ struct Dp2 {
         const char *dir = slash ? d.trace_flag : ".";
         snprintf(path, sizeof path, "%.*s/tex-%u-l0.ppm", dirlen, dir, handle);
         if (file_exists(path)) return;   /* one dump per handle */
+        if (fmt_ati(s.d.format)) return; /* no decoder for BC4 / BC5 */
         uint32_t bpp = fmt_row_bytes(s.d.format, 1);
         uint32_t faces = (s.d.caps & D3DPT_VS_CUBE) ? D3DPT_CUBE_FACES : 1;
         for (uint32_t e = 0; e < faces * s.d.levels; e++) {
