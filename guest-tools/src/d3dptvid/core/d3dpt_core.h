@@ -71,7 +71,10 @@
 /* the most VRAM a process maps (core_flip.c heap_end) */
 #define D3DPT_HEAP_MAX 0x10000000u
 #define D3DCURSORCAPS_COLOR_ 0x00000001     /* a colour hardware cursor */
-#define D3DCURSORCAPS_LOWRES_ 0x00000002    /* ... in modes below 400 lines too */
+#define D3DCURSORCAPS_LOWRES_ 0x00000002
+/* the two-channel and one-channel block formats (BC5 / BC4, "3Dc"), FourCC-coded */
+#define D3DFMT_ATI1_ 0x31495441u    /* 'ATI1' */
+#define D3DFMT_ATI2_ 0x32495441u    /* 'ATI2' */    /* ... in modes below 400 lines too */
 #define DDSCAPS2_VERTEXBUFFER_ 0x02000000
 #define DDSCAPS3_MULTISAMPLE_MASK_ 0x1f   /* ddsCapsEx.dwCaps3: a multisampled surface's sample count */
 #define DDSCAPS3_MULTISAMPLE_QUALITY_SHIFT_ 5   /* ddsCapsEx.dwCaps3 bits 5-7: the quality level (DX9) */
@@ -278,6 +281,7 @@ typedef struct d3dpt_core {
     BOOL gamma;                 /* the layer loads gamma ramps into the adapter (NT: DrvIcmSetDeviceGammaRamp) */
     BOOL dx9;                   /* the layer offers the DirectX 9 face (M16; NT first, 9x at M16 step 5) */
     BOOL pow2_mips;             /* the OS's DirectDraw makes mip chains and cube maps of power-of-two sizes only (9x) */
+    BOOL bc45;                  /* the layer lists ATI2 among its FourCC codes (NT): the DX9 face offers it */
     ULONG dx9_unwalked;         /* bit op - 64: a DX9 token the walker drops was reported (M16) */
     ULONG rt_dxver;             /* the last DXVERSION a runtime announced (0x802 d3d8.dll, 0x902 d3d9.dll) */
     /* DX9 queries (M16): the runtime's per-context ids, the host's handle
@@ -372,6 +376,8 @@ void pf_rgb(DDPIXELFORMAT *f, ULONG bits, ULONG r, ULONG g, ULONG b, ULONG a);
 SURF *surf_slot(ULONG handle, BOOL create);
 ULONG fmt_row_bytes(ULONG f, ULONG w);
 BOOL fmt_is_dxt(ULONG f);
+BOOL fmt_is_pixelsize(ULONG f);
+ULONG surf_pixelsize_pitch(ULONG fmt, ULONG w, ULONG h);
 ULONG surf_pitch(ULONG fmt, ULONG w, ULONG lpitch);
 ULONG surf_rows(ULONG fmt, ULONG h);
 BOOL surf_is_target(ULONG caps);
