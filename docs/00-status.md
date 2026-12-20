@@ -569,6 +569,15 @@ to one subsystem lives in its design doc; pointers are at the end.
 
 ### Building
 
+- **The guest-tools disc on Ubuntu or an Italian host** (2026-12-20).
+  Ubuntu's `gcc-mingw-w64-i686` is GCC 13, which has no
+  `-mcrtdll=msvcrt-os` (GCC 14's), so every guest build stopped at its
+  first compile. Its runtime is msvcrt's already: `guest-tools/msvcrt.sh`,
+  sourced by every guest build, passes the flag (`$MCRTDLL`) only where
+  the compiler has it, and stops a GCC 13 that links the UCRT. Then
+  qemu-3dfx's `exports-check` counted every Glide export twice, because
+  it greps objdump's English "Export RVA" and an Italian locale prints
+  "Esporta RVA"; the guest build scripts run with `LC_ALL=C`.
 - **A dependency's new release must not see its old headers.**
   `build-deps.sh` puts `-I$PREFIX/include` in `CFLAGS`, ahead of a
   source's own `include/`; OpenSSL 3.5.10 over an installed 3.5.9 failed

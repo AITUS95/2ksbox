@@ -29,7 +29,12 @@ set -E
 trap 'echo "$(basename "$0"): stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# The tools' messages in English: qemu-3dfx's exports-check counts objdump
+# lines by their English words ("Export RVA"), and on an Italian host
+# ("Esporta RVA") it counted every export twice and stopped the build.
+export LC_ALL=C
 . "$ROOT/guest-tools/msys2-i686.sh"
+. "$ROOT/guest-tools/msvcrt.sh"   # MCRTDLL: -mcrtdll=msvcrt-os where the compiler has it
 . "$ROOT/guest-tools/version.sh"   # GT_VERSION: the release's, in every binary and the INF
 SRC="$ROOT/guest-tools/src/d3dptvid/w9x"
 DDK="$ROOT/guest-tools/src/d3dptvid/ddk9x"
@@ -501,29 +506,29 @@ PYPE
   # escapes above are reached at all: a Win98 desktop never calls
   # DirectDrawCreate on its own (doc 19 §2).
   echo "==> ddprobe.exe (makes DirectDraw initialise, for the harness)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic -mwindows \
      -o "$OUT/ddprobe.exe" "$SRC/ddprobe.c" -lddraw -ldxguid -luser32
 
   # The monitor power-down without the wait: doc 19 §41's test, which
   # otherwise depends on the power scheme in whichever image it is run on.
   echo "==> pwrprobe.exe (asks for the monitor power-down the idle time-out asks for)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic -mwindows \
      -o "$OUT/pwrprobe.exe" "$SRC/pwrprobe.c" -luser32
 
   echo "==> devcaps.exe (every DirectDraw device's caps, for diffing ours against another driver)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic -mwindows \
      -o "$OUT/devcaps.exe" "$SRC/devcaps.c" -lddraw -ldxguid -luser32
 
   echo "==> ebtest.exe (DirectX 3 execute buffers and texture handles)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic \
      -o "$OUT/ebtest.exe" "$ROOT/guest-tools/src/d3dptvid/ebtest.c" -lddraw -ldxguid -lgdi32 -luser32
 
   echo "==> d3d7test.exe (the DX7 HAL scene, the oracle against d3dpt-dp2-test)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic \
      -o "$OUT/d3d7test.exe" "$ROOT/guest-tools/src/d3dptvid/d3d7test.c" -lddraw -ldxguid -lgdi32 -luser32
 
@@ -531,49 +536,49 @@ PYPE
   # DirectX 9 (doc 19 §25): these need d3d8.dll, which the in-box 6.1 has not
   # got, and they exercise the GDI2 negotiation GetDriverInfo answers.
   echo "==> setbpp.exe (change the desktop depth from a batch file)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic \
      -o "$OUT/setbpp.exe" "$SRC/setbpp.c" -lgdi32 -luser32
 
   echo "==> gdiprobe.exe (which GDI operation the DIB Engine path gets wrong)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic \
      -o "$OUT/gdiprobe.exe" "$SRC/gdiprobe.c" -lgdi32 -luser32
 
   echo "==> bsod.exe (blue-screens an unpatched Win98 on purpose, for win98-bsod-test.sh)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic -mwindows \
      -o "$OUT/bsod.exe" "$SRC/bsod.c" -luser32
 
   echo "==> cktest.exe (palettized textures and colour keying through the DX7 HAL)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic \
      -o "$OUT/cktest.exe" "$ROOT/guest-tools/src/d3dptvid/cktest.c" -lddraw -ldxguid -lgdi32 -luser32
 
   echo "==> zfilltest.exe (a Z buffer reset by a DirectDraw depth fill, doc 19 §34)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic \
      -o "$OUT/zfilltest.exe" "$ROOT/guest-tools/src/d3dptvid/zfilltest.c" -lddraw -ldxguid -lgdi32 -luser32
 
   echo "==> dxttest.exe (which texture formats d3d8.dll creates, per pool)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic \
      -o "$OUT/dxttest.exe" "$ROOT/guest-tools/src/d3dptvid/dxttest.c" -ld3d8 -lgdi32 -luser32
 
   echo "==> d3dgame8.exe (the M4 DX8 reference scene, no wrapper DLL)"
-  "$HALCC" -O2 -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic \
      -o "$OUT/d3dgame8.exe" "$ROOT/guest-tools/src/d3dgame8.c" -ld3d8 -lgdi32 -luser32
 
   echo "==> shtest.exe (vertex / pixel shaders 1.x through d3d8.dll on the DX8 DDI)"
-  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+  "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
      -march=pentium3 -mtune=generic \
      -o "$OUT/shtest.exe" "$ROOT/guest-tools/src/d3dptvid/shtest.c" -ld3d8 -lgdi32 -luser32
 
   # the DX8 feature probes (d3d8probe.h), as build-driver.sh builds them
   for t in cubetest strmtest voltest fmttest bumptest sprtest anistest patchtst mgdtest; do
     echo "==> $t.exe (a DX8 feature probe through d3d8.dll on the DX8 DDI)"
-    "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+    "$HALCC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
        -march=pentium3 -mtune=generic \
        -o "$OUT/$t.exe" "$ROOT/guest-tools/src/d3dptvid/$t.c" -ld3d8 -lgdi32 -luser32
   done

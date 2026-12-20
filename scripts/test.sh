@@ -27,6 +27,7 @@
 # guest-tools/out/guest-tools-3dfx-*.iso), D3D_GOLDEN_BUDGET (1200).
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+MSVCRT_SOFT=1 . "$ROOT/guest-tools/msvcrt.sh"   # MCRTDLL: -mcrtdll=msvcrt-os where the compiler has it
 cd "$ROOT"
 OUT="$ROOT/build/test"; mkdir -p "$OUT"
 STAGE=host
@@ -3631,7 +3632,7 @@ guest_stage() {
        && $DISCX convert "$iso" "$OUT/disc/gt.cue" --audio "$OUT/disc/tone.wav" >/dev/null 2>&1; then
       # with mingw the run also plays the tone track through MCI into a wav (CD-DA, doc 17 §5.4)
       cdtest=""
-      if command -v i686-w64-mingw32-gcc >/dev/null && i686-w64-mingw32-gcc -O2 -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+      if command -v i686-w64-mingw32-gcc >/dev/null && i686-w64-mingw32-gcc -O2 -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
            -march=pentium3 -mtune=generic -o "$OUT/CDTEST.EXE" guest-tools/src/cdtest.c -lwinmm 2>"$OUT/cdtest-build.log"; then
         cdtest="$OUT/CDTEST.EXE"
       else echo "  (no mingw: guest-cdimage runs without the CD audio part)"; fi

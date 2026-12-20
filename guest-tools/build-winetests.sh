@@ -34,9 +34,10 @@ for p in "$ROOT"/patches/winetest/*.patch; do
 done
 
 CC=${CC:-i686-w64-mingw32-gcc}
+CC_FOR_MSVCRT="$CC" . "$ROOT/guest-tools/msvcrt.sh"   # MCRTDLL: -mcrtdll=msvcrt-os where the compiler has it
 # the ISO's guest flags (build-wrappers.sh): msvcrt, never the UCRT.
 # DECLSPEC_EXPORT is Wine's own winnt.h's; mingw's has none.
-FLAGS=(-O2 -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3
+FLAGS=(-O2 -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3
   -mtune=generic -I"$SRC/include" -DDECLSPEC_EXPORT=
   -DWINETEST_NO_D3D9ON12 -DWINETEST_NO_WOW64 -DWINETEST_NULL_DEVICE_SKIP
   # the headers' view the Linux toolchain has by default (MSYS2's i686 one
@@ -72,7 +73,7 @@ build() {  # $1 = d3d8 | d3d9
 
 build d3d8
 build d3d9
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 \
   -mtune=generic -o "$OUT/wtrun.exe" "$ROOT/guest-tools/src/winetest/wtrun.c"
 echo "built $OUT/wtrun.exe"
 
