@@ -18,7 +18,12 @@ set -E
 trap 'echo "$(basename "$0"): stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# The tools' messages in English: qemu-3dfx's exports-check counts objdump
+# lines by their English words ("Export RVA"), and on an Italian host
+# ("Esporta RVA") it counted every export twice and stopped the build.
+export LC_ALL=C
 . "$ROOT/guest-tools/msys2-i686.sh"
+. "$ROOT/guest-tools/msvcrt.sh"   # MCRTDLL: -mcrtdll=msvcrt-os where the compiler has it
 . "$ROOT/guest-tools/version.sh"   # GT_VERSION: the release's, in both binaries and the INF
 SRC="$ROOT/guest-tools/src/d3dptvid"
 NT="$SRC/nt"        # the NT layer: the miniport and the display driver
@@ -96,54 +101,54 @@ echo "==> d3dptdisp.dll (display driver)"
 rm -f "${CORE_OBJ[@]}"
 rm -rf "$VER_TMP"
 echo "==> drvinst.exe (installer, user mode, msvcrt)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/drvinst.exe" "$SRC/drvinst.c" -ladvapi32 -luser32
 echo "==> setmode.exe (mode switch from a script)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/setmode.exe" "$SRC/setmode.c" -luser32
 echo "==> d3d7test.exe (Direct3D 7 HAL test)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/d3d7test.exe" "$SRC/d3d7test.c" -lddraw -ldxguid -lgdi32 -luser32
 echo "==> ddtest.exe (DirectDraw 7 flip-chain test)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/ddtest.exe" "$SRC/ddtest.c" -lddraw -ldxguid -lgdi32 -luser32
 echo "==> ovltest.exe (the adapter's YUY2 / UYVY video overlay through DirectDraw, d3dpt_ovl.h)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/ovltest.exe" "$SRC/ovltest.c" -lddraw -ldxguid -lgdi32 -luser32
 echo "==> ditest.exe (DirectInput keyboard under load)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/ditest.exe" "$SRC/ditest.c" -ldinput -lddraw -ldxguid -lgdi32 -luser32
 echo "==> dxttest.exe (which texture formats d3d8.dll creates, per pool)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/dxttest.exe" "$SRC/dxttest.c" -ld3d8 -lgdi32 -luser32
 echo "==> cktest.exe (palettized textures and colour keying through the DX7 HAL)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/cktest.exe" "$SRC/cktest.c" -lddraw -ldxguid -lgdi32 -luser32
 echo "==> zfilltest.exe (a Z buffer reset by a depth fill or through a Lock, doc 19 §34)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/zfilltest.exe" "$SRC/zfilltest.c" -lddraw -ldxguid -lgdi32 -luser32
 echo "==> ebtest.exe (the DirectX 3 path: execute buffers and texture handles on the HAL)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/ebtest.exe" "$SRC/ebtest.c" -lddraw -ldxguid -lgdi32 -luser32
 echo "==> shtest.exe (vertex / pixel shaders 1.x through d3d8.dll on the DX8 DDI)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/shtest.exe" "$SRC/shtest.c" -ld3d8 -lgdi32 -luser32
 for v in 8 9; do
   echo "==> dx${v}caps.exe (what d3d${v}.dll makes of the driver: device types, depth formats, CreateDevice, caps; M16)"
-  "$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic -DDXVER=$v \
+  "$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic -DDXVER=$v \
     -o "$OUT/dx${v}caps.exe" "$SRC/dx9caps.c" -lgdi32 -luser32
   echo "==> wtprobe${v}.exe (windowed CreateDevice across the ways Wine's tests and the caps tools differ; M16)"
-  "$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic -DDXVER=$v \
+  "$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic -DDXVER=$v \
     -o "$OUT/wtprobe${v}.exe" "$SRC/wtprobe.c" -lgdi32 -luser32
 done
 echo "==> d9ctest.exe (the resources d3d9.dll creates on the driver, and float render-target readback; M16)"
-"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+"$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
   -o "$OUT/d9ctest.exe" "$SRC/d9ctest.c" -lgdi32 -luser32
 # the DX8 feature probes (d3d8probe.h): each one says "not offered" while the
 # driver lacks its feature and is the feature's check once it has it
 for t in cubetest strmtest voltest fmttest bumptest sprtest anistest patchtst msaatest mgdtest gammatest; do
   echo "==> $t.exe (a DX8 feature probe through d3d8.dll on the DX8 DDI)"
-  "$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+  "$CC" -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
     -o "$OUT/$t.exe" "$SRC/$t.c" -ld3d8 -lgdi32 -luser32
 done
 

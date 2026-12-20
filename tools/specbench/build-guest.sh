@@ -31,6 +31,7 @@
 # against the hashes below.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/guest-tools/msvcrt.sh"   # MCRTDLL: -mcrtdll=msvcrt-os where the compiler has it
 B="$ROOT/build/specbench"; SRC="$B/src"; OUT="$B/out"; IN="$B/inputs"; NAT="$B/native"
 mkdir -p "$SRC" "$OUT" "$IN" "$NAT/bin" "$B/shim/sys"
 for t in i686-w64-mingw32-gcc xorriso python3 cc; do command -v $t >/dev/null || { echo "needs $t"; exit 1; }; done
@@ -57,11 +58,11 @@ fetch https://www.math.utah.edu/~mayer/linux/nbench-byte-2.2.3.tar.gz 723dd073f8
 
 # the cross compiler, as guest-tools/build-wrappers.sh sets it up
 CC="$B/cc.sh"
-cat > "$CC" <<'EOF'
+cat > "$CC" <<EOF
 #!/usr/bin/env bash
-exec i686-w64-mingw32-gcc -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -D_USE_32BIT_TIME_T -D_WIN32_WINNT=0x0501 -march=pentium3 -mtune=generic -O2 -std=gnu89 -fcommon \
+exec i686-w64-mingw32-gcc -D__MSVCRT_VERSION__=0x700 $MCRTDLL -D_USE_32BIT_TIME_T -D_WIN32_WINNT=0x0501 -march=pentium3 -mtune=generic -O2 -std=gnu89 -fcommon \
   -Wno-implicit-function-declaration -Wno-implicit-int -Wno-int-conversion -Wno-incompatible-pointer-types \
-  -Wno-return-mismatch -Wno-declaration-missing-parameter-type "$@"
+  -Wno-return-mismatch -Wno-declaration-missing-parameter-type "\$@"
 EOF
 chmod +x "$CC"
 # mingw has no <sys/times.h>; HMMER's stopwatch wants times() and sysconf(_SC_CLK_TCK)

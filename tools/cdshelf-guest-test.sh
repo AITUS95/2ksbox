@@ -29,6 +29,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/guest-tools/msvcrt.sh"   # MCRTDLL: -mcrtdll=msvcrt-os where the compiler has it
 . "$ROOT/tools/guestwait.sh"
 IMG="${1:?image.qcow2}"; FAMILY="${2:-xp}"
 OUT="${OUT:-$ROOT/build/cdshelf-test}"; mkdir -p "$OUT"
@@ -70,7 +71,7 @@ rm -f "$OUT/no-such-disc.iso"
 # -mwindows because the program's normal face is a window; its command-line
 # verbs (the ones below) still write to a redirected stdout, which is how
 # their output gets out of the guest over COM1.
-i686-w64-mingw32-gcc -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os \
+i686-w64-mingw32-gcc -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL \
   -march=pentium3 -mwindows -I"$ROOT/cdshelf" -o "$OUT/CDSHELF.EXE" \
   "$ROOT/guest-tools/src/cdshelf.c"
 

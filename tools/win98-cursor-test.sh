@@ -17,6 +17,7 @@
 # its own copy when i686-w64-mingw32-gcc is there).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/guest-tools/msvcrt.sh"   # MCRTDLL: -mcrtdll=msvcrt-os where the compiler has it
 cd "$ROOT"
 IMG="${1:?usage: $0 <win98 image>}"
 OUT="${OUT:-build/w98cursor}"
@@ -25,7 +26,7 @@ EXE=build/cursors/cursors.exe
 command -v sway >/dev/null || { echo "needs sway"; exit 77; }
 if command -v i686-w64-mingw32-gcc >/dev/null; then
   mkdir -p build/cursors
-  i686-w64-mingw32-gcc -O2 -Wall -D__MSVCRT_VERSION__=0x700 -mcrtdll=msvcrt-os -march=pentium3 -mtune=generic \
+  i686-w64-mingw32-gcc -O2 -Wall -D__MSVCRT_VERSION__=0x700 $MCRTDLL -march=pentium3 -mtune=generic \
     -mwindows -o "$EXE" guest-tools/src/cursors.c || exit 1
 fi
 [ -f "$EXE" ] || { echo "no $EXE"; exit 77; }
