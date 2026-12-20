@@ -31,8 +31,14 @@ msvcrt_probe() {
     rm -rf "$d"; return 1
   fi
   objdump="$(dirname "$(command -v "$cc")")/i686-w64-mingw32-objdump"
-  [ -x "$objdump" ] || objdump=objdump
-  if LC_ALL=C "$objdump" -p "$d/t.exe" | grep -qiE 'DLL Name: (api-ms-win-crt|ucrtbase)'; then
+  [ -x "$objdump" ] || objdump="$(command -v i686-w64-mingw32-objdump || command -v objdump || true)"
+  # Fail closed: imports that cannot be read are not proof of msvcrt.
+  if [ -z "$objdump" ] || ! LC_ALL=C "$objdump" -p "$d/t.exe" >"$d/imports" 2>&1 \
+     || ! grep -q 'DLL Name:' "$d/imports"; then
+    echo "msvcrt.sh: $cc has no -mcrtdll, and no objdump could read its test program's imports, so its C runtime is unknown" >&2
+    rm -rf "$d"; return 1
+  fi
+  if grep -qiE 'DLL Name: (api-ms-win-crt|ucrtbase)' "$d/imports"; then
     echo "msvcrt.sh: $cc has no -mcrtdll and links the UCRT, which Windows 98 lacks; use GCC 14 or newer, or a mingw-w64 built for msvcrt" >&2
     rm -rf "$d"; return 1
   fi

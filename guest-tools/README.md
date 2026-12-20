@@ -48,7 +48,7 @@ Every binary on the disc passes two checks:
   compiler has it. GCC 13 (Debian 13, Ubuntu's `gcc-mingw-w64-i686`)
   has none, and needs none: its runtime is built for `msvcrt.dll`.
   `msvcrt.sh` links a test program there and stops the build if it
-  imports the UCRT.
+  imports the UCRT, or if no objdump can read its imports.
 - **ISA.** Upstream builds the wrappers `-march=x86-64-v2` for `-cpu
   host`. Our reference guests are `pentium3`, so the shim appends
   `-march=pentium3` and the script rejects SSE2+ or POPCNT instructions
