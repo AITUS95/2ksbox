@@ -289,6 +289,14 @@ live in its track doc; fixed things leave this list.
   again, and the palms' sprites are read at the new size from the old
   atlas until the device is reset (toggle anti-aliasing, or restart).
 
+- **SETUP said "MAPMEM service: NOT running" on an XP that has had 3dfx's
+  Voodoo 2 driver** (2026-12-22). That driver's own service, `fxptl`, is
+  the same mapper and owns the `MAPMEM` device, also with the card off, so
+  ours could not start (error 2) at SETUP or at any boot. OpenGL worked
+  all along. SETUP now uses 3dfx's, removes our idle service and reports
+  no error. Checked on an XP copy with `fxptl` running and with it
+  disabled (ours installs and runs as before), and by the user.
+
 - **Vice City slow on a Windows host on 1.3.0** (the user, 2026-12-16).
   On the Mac the 1.3.0 slowdown was KosmicKrisp (Mesa patch 02), which a
   Windows host does not use; there it is not yet measured or explained.

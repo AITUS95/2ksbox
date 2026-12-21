@@ -470,7 +470,7 @@ static int adapter_has_irq(void)
  * there serves our DLLs as well and is left alone, and a newer one is
  * never downgraded even while the card is off (3dfx's 3.02 Glide wants
  * 1.4 and refuses ours); NT's FXPTL.SYS is
- * qemu-3dfx's own name and installed as always. Glide itself is not ours
+ * the same mapper in 3dfx's driver and in ours (mapper_is_3dfx). Glide itself is not ours
  * to install: a Glide game runs on the Voodoo 2 with 3dfx's driver
  * (ADR-020). */
 /* A VxD's version from its device descriptor block, as major << 8 | minor,
@@ -493,13 +493,46 @@ static int vxd_version(const char *path, const char *name8)
     return -1;
 }
 
+static BOOL service_running(SC_HANDLE scm, const char *name)
+{
+    SC_HANDLE svc = scm ? OpenServiceA(scm, name, SERVICE_QUERY_STATUS) : NULL;
+    SERVICE_STATUS st;
+    BOOL running = svc && QueryServiceStatus(svc, &st) && st.dwCurrentState == SERVICE_RUNNING;
+
+    if (svc) CloseServiceHandle(svc);
+    return running;
+}
+
+/* 3dfx's Voodoo 2 driver for NT brings the same mapper as a service of its
+ * own, `fxptl`, which stays when the card is taken off the machine. Only one
+ * driver can own the \\.\MAPMEM device OPENGL32.DLL opens, so while that one
+ * runs a MAPMEM service of ours cannot start (StartService: error 2 or 183),
+ * at SETUP or at any boot. It serves our DLL as well: use it, and take a
+ * MAPMEM service an earlier SETUP left out. */
+static BOOL mapper_is_3dfx(SC_HANDLE scm)
+{
+    HANDLE dev;
+    SC_HANDLE svc;
+
+    if (service_running(scm, "MAPMEM") || !service_running(scm, "fxptl")) return FALSE;
+    dev = CreateFileA("\\\\.\\MAPMEM", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (dev == INVALID_HANDLE_VALUE) return FALSE;
+    CloseHandle(dev);
+    say("    3dfx's own driver (the fxptl service) maps memory here already, and serves OpenGL too");
+    svc = OpenServiceA(scm, "MAPMEM", DELETE);
+    if (svc) {
+        if (DeleteService(svc)) say("    MAPMEM service: removed, it cannot run beside that one");
+        CloseServiceHandle(svc);
+    }
+    return TRUE;
+}
+
 static int step_mapper(void)
 {
     static const char *const vxd[] = { "FXMEMMAP.VXD", NULL };
     static const char *const sys[] = { "FXPTL.SYS", NULL };
     char drivers[PATHBUF], cmd[PATHBUF * 2], path[PATHBUF];
-    SC_HANDLE scm, svc;
-    SERVICE_STATUS st;
+    SC_HANDLE scm;
     int bad = 0, running;
 
     say("The device mapper:");
@@ -523,18 +556,23 @@ static int step_mapper(void)
         return bad;
     }
 
+    scm = OpenSCManagerA(NULL, NULL, SC_MANAGER_CONNECT);
+    if (mapper_is_3dfx(scm)) {
+        CloseServiceHandle(scm);
+        return 0;
+    }
     snprintf(drivers, sizeof drivers, "%s\\drivers", g_sys);
     bad |= copy_set("MAPPER", drivers, sys);
-    if (bad) return bad;
+    if (bad) {
+        if (scm) CloseServiceHandle(scm);
+        return bad;
+    }
     /* INSTDRV registers the MAPMEM service on FXPTL.SYS and starts it. Its
      * exit code also covers a 3dfx-specific probe that has nothing to do
      * with us, so the service itself is what we check afterwards. */
     snprintf(cmd, sizeof cmd, "\"%s\"", iso(path, "MAPPER\\INSTDRV.EXE"));
     run_logged(cmd);
-    scm = OpenSCManagerA(NULL, NULL, SC_MANAGER_CONNECT);
-    svc = scm ? OpenServiceA(scm, "MAPMEM", SERVICE_QUERY_STATUS) : NULL;
-    running = svc && QueryServiceStatus(svc, &st) && st.dwCurrentState == SERVICE_RUNNING;
-    if (svc) CloseServiceHandle(svc);
+    running = service_running(scm, "MAPMEM");
     if (scm) CloseServiceHandle(scm);
     say("    MAPMEM service: %s", running ? "running" : "NOT running (are you an Administrator?)");
     return running ? 0 : 1;
