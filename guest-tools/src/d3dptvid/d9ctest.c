@@ -285,11 +285,13 @@ static unsigned bad;
 /* texel (px, py) of a BT x BT A8R8G8B8 target, through system memory */
 static DWORD texel(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, unsigned px, unsigned py)
 {
+    D3DSURFACE_DESC d;
     IDirect3DSurface9 *sys = NULL;
     D3DLOCKED_RECT lr;
     DWORD v = 0xdeadbeef;
 
-    if (FAILED(IDirect3DDevice9_CreateOffscreenPlainSurface(dev, BT, BT, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sys, NULL)))
+    IDirect3DSurface9_GetDesc(rt, &d);
+    if (FAILED(IDirect3DDevice9_CreateOffscreenPlainSurface(dev, BT, BT, d.Format, D3DPOOL_SYSTEMMEM, &sys, NULL)))
         return v;
     if (SUCCEEDED(IDirect3DDevice9_GetRenderTargetData(dev, rt, sys)) &&
         SUCCEEDED(IDirect3DSurface9_LockRect(sys, &lr, NULL, D3DLOCK_READONLY))) {
@@ -373,6 +375,56 @@ static void clear_rt(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, DWORD c)
     if (old) IDirect3DSurface9_Release(old);
 }
 
+/* GDI on a target's DC, which the driver hears nothing of */
+static void dc_fill(IDirect3DSurface9 *s, int x1, COLORREF c)
+{
+    RECT r = { 0, 0, x1, BT };
+    HDC dc = NULL;
+    HRESULT hr = IDirect3DSurface9_GetDC(s, &dc);
+
+    if (SUCCEEDED(hr)) {
+        HBRUSH br = CreateSolidBrush(c);
+        FillRect(dc, &r, br);
+        DeleteObject(br);
+        GdiFlush();
+        IDirect3DSurface9_ReleaseDC(s, dc);
+    } else {
+        bad++;
+        say("FAIL GetDC: 0x%08lx\n", hr);
+    }
+}
+
+/* what GDI drew before a blit is under it, what it drew after stays */
+static void blit_and_gdi(IDirect3DDevice9 *dev)
+{
+    IDirect3DSurface9 *src = NULL, *dst = NULL;
+    RECT half = { 0, 0, BT / 2, BT };
+
+    IDirect3DDevice9_CreateRenderTarget(dev, BT, BT, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &src, NULL);
+    IDirect3DDevice9_CreateRenderTarget(dev, BT, BT, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0, TRUE, &dst, NULL);
+    if (!src || !dst) {
+        bad++;
+        say("FAIL no X8R8G8B8 targets\n");
+    } else {
+        clear_rt(dev, dst, 0xff0000ff);
+        expect("before GDI", texel(dev, dst, 17, 33), 0xff0000ff);
+        dc_fill(dst, BT, RGB(255, 0, 0));
+        clear_rt(dev, src, 0xff20c020);
+        IDirect3DDevice9_StretchRect(dev, src, NULL, dst, NULL, D3DTEXF_NONE);
+        expect("a whole blit over GDI's pixels", texel(dev, dst, 17, 33), 0xff20c020);
+        dc_fill(dst, BT, RGB(255, 0, 0));
+        IDirect3DDevice9_StretchRect(dev, src, &half, dst, &half, D3DTEXF_NONE);
+        expect("a half blit over GDI's pixels, inside", texel(dev, dst, 10, 33), 0xff20c020);
+        expect("a half blit over GDI's pixels, outside", texel(dev, dst, 50, 33), 0xffff0000);
+        IDirect3DDevice9_StretchRect(dev, src, NULL, dst, NULL, D3DTEXF_NONE);
+        dc_fill(dst, BT / 2, RGB(255, 255, 0));
+        expect("GDI over a blit, inside", texel(dev, dst, 10, 33), 0xffffff00);
+        expect("GDI over a blit, outside", texel(dev, dst, 50, 33), 0xff20c020);
+    }
+    if (src) IDirect3DSurface9_Release(src);
+    if (dst) IDirect3DSurface9_Release(dst);
+}
+
 static void blits(IDirect3DDevice9 *dev)
 {
     static const DWORD col[6] = { 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffff00, 0xff00ffff, 0xffff00ff };
@@ -429,6 +481,8 @@ static void blits(IDirect3DDevice9 *dev)
     say("StretchRect of a half: 0x%08lx\n", hr);
     expect("rectangle, inside", texel(dev, b, 10, 33), 0xff20c020);
     expect("rectangle, outside", texel(dev, b, 50, 33), 0xffc02020);
+
+    blit_and_gdi(dev);
 
     /* a managed DXT1 cube: whole, then its LOD at the 8-texel level (what
      * d3d9.dll copies comes from system-memory faces with no pixel format).

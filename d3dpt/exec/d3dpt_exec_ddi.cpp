@@ -3365,6 +3365,8 @@ struct Dp2 {
                         sev(x, *dst, "colour BLT destination (%d,%d,%d,%d) <- %u", (int)dr.left, (int)dr.top, (int)dr.right, (int)dr.bottom, u32(e));
                         if (src->dirty) upload_target(x, d, *src);
                         bool whole = dr.left == 0 && dr.top == 0 && (uint32_t)dr.right == dst->d.width && (uint32_t)dr.bottom == dst->d.height;
+                        /* a part of it: what GDI drew goes in first, as before a draw */
+                        if (!whole && !dst->dirty && !dst->checked && shadow_diff(x, *dst)) dst->dirty = true;
                         if (dst->dirty && !whole) upload_target(x, d, *dst);
                         x.scene_end();
                         HRESULT hr = x.dev->StretchRect(src->rt, &sr, dst->rt, &dr, (u32(e + 48) & 2) ? D3DTEXF_LINEAR : D3DTEXF_NONE);
@@ -3372,9 +3374,11 @@ struct Dp2 {
                             if (d.warn_once(0xf0003)) x.log("ddi: dp2: colour StretchRect %u -> %u: 0x%08x", u32(e), u32(e + 24), (unsigned)hr);
                             continue;
                         }
-                        /* the guest's pixels under a whole-surface blit are
-                         * gone: the next readback keeps none of them */
-                        if (dst->dirty) dst->shadow.clear();
+                        /* The guest's pixels under a whole-surface blit are
+                         * gone, told (dirty) or not (GDI through GetDC): the
+                         * shadow is taken again, so the next readback keeps
+                         * only what the guest writes from here on */
+                        if (whole && !dst->shadow.empty()) shadow_take(x, *dst);
                         dst->dirty = false;
                         dst->rendered = true;
                         dst->checked = true;

@@ -273,7 +273,7 @@ scene that left no frame on the scratch disk fails as `guest-G9`,
 | `voodoo-guest`, `-d3dpt`, `-mmiofifo`, `-undither` | the Voodoo 2 battery and its three variants |
 | `pad-guest` | the gameport under the player (needs a display) |
 | `guest-ddvm` | Windows' own `ddraw.dll` on the driver reports enough video memory for Vice City's launcher check (DDVMTEST) |
-| `guest-blits` | `D9CTEST -blits`: a StretchRect from a multisampled target, of a rectangle, over a target the CPU wrote and from X8R8G8B8 into A8R8G8B8; a managed DXT1 cube and a managed DXT1 texture at LODs down to a level smaller than a block; a managed ATI2 texture's levels under 4x4; 300 managed textures of 1 MiB drawn twice, each its own colour (more than the DirectDraw heap holds; on a 512 MB board the driver's texture pool takes them, doc 15). Every result is read back in the guest |
+| `guest-blits` | `D9CTEST -blits`: a StretchRect from a multisampled target, of a rectangle, over a target the CPU wrote and from X8R8G8B8 into A8R8G8B8; a whole and a half StretchRect over what GDI drew through `GetDC`, and GDI over a StretchRect; a managed DXT1 cube and a managed DXT1 texture at LODs down to a level smaller than a block; a managed ATI2 texture's levels under 4x4; 300 managed textures of 1 MiB drawn twice, each its own colour (more than the DirectDraw heap holds; on a 512 MB board the driver's texture pool takes them, doc 15). Every result is read back in the guest |
 | `guest-G9=native`, `guest-G8=native` | D3DGAME9/8 pixel-identical to the native frame outside the HUD |
 | `guest-G9~rig`, `guest-G8~rig` | the same frame within budget of the rig golden |
 | `guest-F9=native`, `guest-F9-log=native` | D3DFEAT9 byte-identical to native, same query/getter lines |

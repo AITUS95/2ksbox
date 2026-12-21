@@ -274,7 +274,7 @@ live in its track doc; fixed things leave this list.
   the wrong levels once the width was 1, and an ATI2 texture's levels
   under 4x4 were never written. All are fixed, with the suite's new
   `guest-blits`. That stage has not run whole on this machine (no
-  mtools); `D9CTEST -blits` (31 cases) and the DX8 probes were run by hand on an XP copy. Needs both the new driver
+  mtools); `D9CTEST -blits` (37 cases) and the DX8 probes were run by hand on an XP copy. Needs both the new driver
   and the new executor. The user played it (2026-12-21): both gone, but
   High textures with 8x dropped at the red flare and while shooting.
   That was the 256 MB heap, full of render targets (170 MB at 1024x768),
