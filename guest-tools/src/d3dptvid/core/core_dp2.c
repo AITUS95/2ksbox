@@ -541,10 +541,9 @@ static void walk_volumeblt(DP2WALK *w, const ULONG *b)
 
 /* A no-pixel-format source of a PIXELSIZE block format (ATI2,
  * fmt_is_pixelsize): each level's pitch made its packed block row, and the
- * levels from the first one too small to hold its blocks left out (their
- * target keeps what it had, as on the cards that offer the format). w and
- * h are the target's level 0, which such a source takes. Returns the
- * levels to copy */
+ * levels from the first one too small to hold its blocks left out
+ * (pixelsize_fill gives the target something there). w and h are the
+ * target's level 0, which such a source takes. Returns the levels to copy */
 static ULONG pixelsize_levels(const SURF *src, ULONG fmt, ULONG w, ULONG h, SURF_LEVEL *slv, ULONG levels)
 {
     ULONG lv, pitch;
@@ -562,6 +561,42 @@ static ULONG pixelsize_levels(const SURF *src, ULONG fmt, ULONG w, ULONG h, SURF
     return levels;
 }
 
+/* The levels pixelsize_levels left out, `from` on: the source has no texels
+ * for them, and left alone they would show whatever the video memory held
+ * before (D9CTEST -blits; 2026-12-21). Every
+ * block is the first one of the source's last level that holds any (of
+ * those above `end`, the source's level the target's `levels` stop at;
+ * SetLOD may have left that level itself out), or a flat normal (both
+ * channels 0x80) */
+static void pixelsize_fill(const SURF *src, ULONG fmt, ULONG w, ULONG h, const SURF_LEVEL *dlv, ULONG from, ULONG levels,
+                           ULONG end)
+{
+    static const UCHAR flat[16] = { 0x80, 0x80, 0, 0, 0, 0, 0, 0, 0x80, 0x80, 0, 0, 0, 0, 0, 0 };
+    const void *block = flat;
+    ULONG lv, x, y, lw, lh;
+
+    if (from >= levels || fmt_row_bytes(fmt, 4) != sizeof flat) {
+        return;
+    }
+    for (lv = 0; lv < end && surf_pixelsize_pitch(fmt, src->w >> lv, src->h >> lv); lv++) {
+        ULONG_PTR mem = lv ? src->lv[lv - 1].mem : src->mem;
+
+        if (mem) block = (const void *)mem;
+    }
+    for (lv = from; lv < levels; lv++) {
+        lw = w >> lv ? w >> lv : 1;
+        lh = h >> lv ? h >> lv : 1;
+        if (!dlv[lv].mem) {
+            continue;
+        }
+        for (y = 0; y < (lh + 3) / 4; y++) {
+            for (x = 0; x < (lw + 3) / 4; x++) {
+                memcpy((void *)(dlv[lv].mem + y * dlv[lv].pitch + x * sizeof flat), block, sizeof flat);
+            }
+        }
+    }
+}
+
 /* TEXBLT: system memory -> the VRAM texture, every level (a cube's every
  * face, v11), then VRAM_DIRTY */
 static void blt_log(d3dpt_core *p, const char *what, const ULONG *b, ULONG n);
@@ -577,11 +612,12 @@ static void walk_texblt(DP2WALK *w, const ULONG *b)
     /* A system-memory source with no pixel format of its own: d3d9.dll
      * registers its textures' system-memory copies so (a DXT1 one as its
      * block rows' bytes by block rows). UpdateTexture wants the two formats
-     * equal, so the target's format and size are the source's (M16) */
+     * equal, so the target's format and size are the source's (M16). A
+     * cube's faces come the same way */
     sfmt = src ? src->fmt : 0;
     sw = src ? src->w : 0;
     sh = src ? src->h : 0;
-    if (dst && src && src->nopf && src->sysmem && dst->fmt && !dst->cube && !src->cube) {
+    if (dst && src && src->nopf && src->sysmem && dst->fmt) {
         sfmt = dst->fmt;
         sw = dst->w;
         sh = dst->h;
@@ -628,11 +664,13 @@ static void walk_texblt(DP2WALK *w, const ULONG *b)
      * system-memory chain into it. A system-memory copy with no pixel
      * format has a DXT's width in bytes per block row */
     {
-        ULONG w0 = src->w;
+        ULONG w0 = src->w, h0 = src->h;
         if (src->nopf && fmt_is_dxt(dst->fmt) && fmt_row_bytes(dst->fmt, 4) && !fmt_is_pixelsize(dst->fmt)) {
             w0 = src->w / fmt_row_bytes(dst->fmt, 4) * 4;
+            h0 = src->h * 4;
         }
-        for (skip = 0; skip < 15 && (w0 >> skip) > dst->w && skip + 1 < src->levels; skip++) {
+        /* (the height too: widths stop telling levels apart at 1) */
+        for (skip = 0; skip < 15 && ((w0 >> skip) > dst->w || (h0 >> skip) > dst->h) && skip + 1 < src->levels; skip++) {
         }
     }
     if (skip) {
@@ -676,7 +714,8 @@ static void walk_texblt(DP2WALK *w, const ULONG *b)
             return;
         }
         for (f = 0; f < 6; f++) {
-            blt_levels(dst->fmt, src->w >> skip ? src->w >> skip : 1, src->h >> skip ? src->h >> skip : 1,
+            blt_levels(dst->fmt, src->nopf ? sw : src->w >> skip ? src->w >> skip : 1,
+                       src->nopf ? sh : src->h >> skip ? src->h >> skip : 1,
                        src->cube->f[f] + skip, dst->w, dst->h, dst->cube->f[f], levels, b);
         }
     } else {
@@ -691,8 +730,10 @@ static void walk_texblt(DP2WALK *w, const ULONG *b)
             }
             if (lv) dlv[lv] = dst->lv[lv - 1];
         }
+        lv = levels;
         levels = pixelsize_levels(src, dst->fmt, dst->w, dst->h, slv, levels);
         blt_levels(dst->fmt, sw, sh, slv, dst->w, dst->h, dlv, levels, b);
+        pixelsize_fill(src, dst->fmt, dst->w, dst->h, dlv, levels, lv, lv + skip < 16 ? lv + skip : 16);
     }
     if (!dst->sysmem) {
         d3d_handle_op(p, D3DPT_OP_VRAM_DIRTY, b[0]);
@@ -835,6 +876,47 @@ static BOOL blt_depth(const ULONG *b)
     SURF *src = surf_slot(b[0], FALSE), *dst = surf_slot(b[6], FALSE);
 
     return src && dst && !src->sysmem && !dst->sysmem && fmt_is_depth(src->fmt) && fmt_is_depth(dst->fmt);
+}
+
+/* a video-memory surface the host renders into, level lv of it under a
+ * handle the host knows (level 0, or a render-target texture's level, v19) */
+static BOOL blt_target(const SURF *t, ULONG lv)
+{
+    return t && t->target && !t->sysmem && !t->buffer && !t->cube && !t->depth && !fmt_is_depth(t->fmt) &&
+           (lv == 0 || (lv < t->levels && lv <= 15 && t->lvh[lv - 1]));
+}
+
+/* A BLT (StretchRect) between two colour render targets of one format (or
+ * the same 32 bits with an X or A channel: a back buffer into a texture) is
+ * the host's (its DP2_BLT, v22): the pixels stay on the graphics card.
+ * Done here it read both targets back and sent the result up again, on
+ * every blit: a game that resolves its anti-aliased HDR target several
+ * times a frame (Crysis) spent the frame in those copies. out is the
+ * token with each level's own handle, the host having no levels in it.
+ * Rectangles outside their surface stay with walk_blt9, which refuses
+ * them; so does a surface blitted to itself. */
+static BOOL blt_colour(const ULONG *b, ULONG *out)
+{
+    SURF *src = surf_slot(b[0], FALSE), *dst = surf_slot(b[6], FALSE);
+    ULONG_PTR mem;
+    ULONG pitch, sw, sh, dw, dh;
+    BOOL same;
+
+    if (!blt_target(src, b[5]) || !blt_target(dst, b[11]) || src == dst) {
+        return FALSE;
+    }
+    same = src->fmt == dst->fmt || ((src->fmt == D3DFMT_X8R8G8B8_ || src->fmt == D3DFMT_A8R8G8B8_) &&
+                                    (dst->fmt == D3DFMT_X8R8G8B8_ || dst->fmt == D3DFMT_A8R8G8B8_));
+    if (!same || !blt_level(src, b[5], &mem, &pitch, &sw, &sh) || !blt_level(dst, b[11], &mem, &pitch, &dw, &dh) ||
+        !blt_rect_ok((const LONG *)(b + 1), sw, sh) || !blt_rect_ok((const LONG *)(b + 7), dw, dh)) {
+        return FALSE;
+    }
+    memcpy(out, b, 52);
+    out[0] = level_handle(src, b[0], b[5]);
+    out[5] = 0;
+    out[6] = level_handle(dst, b[6], b[11]);
+    out[11] = 0;
+    return TRUE;
 }
 
 /* BLT (StretchRect) and SURFACEBLT (UpdateSurface): source, RECTL, level,
@@ -1542,9 +1624,16 @@ static BOOL walk(DP2WALK *w)
         case 81: case 96:                                       /* BLT / SURFACEBLT: done here, in pass 1 (M16) */
             for (i = 0; i < count; i++) {
                 const ULONG *e = (const ULONG *)(q + i * 52);
-                if (op == 81 && blt_depth(e)) {
+                ULONG tok[13];
+                BOOL colour = op == 81 && blt_colour(e, tok);
+                if (colour) {
+                    e = tok;
+                    if (!w->out) blt_log(w->p, "blt on the host", e, 13);
+                }
+                if (colour || (op == 81 && blt_depth(e))) {
                     /* between two video-memory depth buffers (v18): the
-                     * host's, whose depth never comes back to VRAM */
+                     * host's, whose depth never comes back to VRAM; between
+                     * two colour targets (blt_colour) the host's too */
                     D3DHAL_DP2COMMAND_ h;
                     h.bCommand = 81;
                     h.bReserved = 0;

@@ -66,6 +66,14 @@ ULONG heap_end(d3dpt_core *p)
     return end > D3DPT_HEAP_MAX ? D3DPT_HEAP_MAX : end;
 }
 
+/* Where a surface may end: the command window, past the heap's end on a
+ * board larger than D3DPT_HEAP_MAX. The layer places there only what no
+ * process maps (the NT layer's texture pool, d3dptdisp.c). */
+ULONG surf_end(d3dpt_core *p)
+{
+    return p->cmd_offset ? p->cmd_offset : p->fb_len;
+}
+
 /* the DirectDraw heap ends below the hardware cursor's image (v4) */
 ULONG dd_heap_end(d3dpt_core *p)
 {

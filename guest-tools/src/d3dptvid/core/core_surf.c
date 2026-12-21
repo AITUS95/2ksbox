@@ -463,11 +463,14 @@ static void d3d_register_cube(d3dpt_core *p, const d3dpt_surf_desc *s, ULONG fmt
     ULONG levels = 16, f, l, n, i;
     ULONG_PTR fb = sysmem ? 0 : (ULONG_PTR)p->fb;
 
-    /* the runtime's system-memory copies come here too, some with no pixel
-     * format and a shape of their own (32 x 4 for a 16-texel cube): they
-     * are only ever a TEXBLT's source, which a cube's UpdateTexture was not
-     * seen to use (doc 15) */
-    n = (s->w == s->h && fmt) ? cube_faces(p, s->os, face) : 0;
+    /* the runtime's system-memory copies come here too, those of a DXT cube
+     * with no pixel format and the shape of its block rows (32 x 4 for a
+     * 16-texel DXT1 cube): the source of the face-by-face TEXBLTs that fill
+     * a managed cube, whose format and size walk_texblt takes from the
+     * target (SURF.nopf). Left out here, each of those was refused and the
+     * cube showed what its video memory held before (Crysis's reflections
+     * after its texture quality was lowered) */
+    n = ((s->w == s->h || (sysmem && s->pf_flags == 0xffffffffu)) && fmt) ? cube_faces(p, s->os, face) : 0;
     if (n != 6) {
         if (p->reg_lines < 4096) {
             p->reg_lines++;
@@ -524,11 +527,14 @@ static void d3d_register_cube(d3dpt_core *p, const d3dpt_surf_desc *s, ULONG fmt
         surf_key_snapshot(t, &fd[f]);
         t->sysmem = (UCHAR)sysmem;
         t->buffer = 0;
+        t->target = 0;                      /* a face's blits stay the guest's (blt_target) */
         t->mem = cb->f[f][0].mem;
         t->pitch = cb->f[f][0].pitch;
         t->w = s->w;
         t->h = s->h;
         t->fmt = fmt;
+        t->nopf = fd[f].pf_flags == 0xffffffffu;
+        t->depth = 0;
         t->size = t->pitch * surf_rows(fmt, s->h);
         t->levels = (UCHAR)levels;
         t->vram_off = sysmem ? 0 : (ULONG)(t->mem - fb);
@@ -549,7 +555,7 @@ static void d3d_register_cube(d3dpt_core *p, const d3dpt_surf_desc *s, ULONG fmt
         for (l = 0; l < levels; l++) {
             ULONG w = s->w >> l ? s->w >> l : 1;
 
-            if ((ULONGLONG)(cb->f[f][l].mem - fb) + (ULONGLONG)cb->f[f][l].pitch * surf_rows(fmt, w) > heap_end(p)) {
+            if ((ULONGLONG)(cb->f[f][l].mem - fb) + (ULONGLONG)cb->f[f][l].pitch * surf_rows(fmt, w) > surf_end(p)) {
                 return;
             }
         }
@@ -728,6 +734,7 @@ void d3d_register_at(d3dpt_core *p, const d3dpt_surf_desc *s, ULONG offset, BOOL
         t->h = s->h;
         t->fmt = fmt;
         t->nopf = s->pf_flags == 0xffffffffu;
+        t->target = !sysmem && !buffer && (caps & (D3DPT_VS_RENDER_TARGET | D3DPT_VS_PRIMARY)) != 0;
         t->size = buffer ? bsize : pitch0 * rows0 * (depth ? depth : 1);
         t->depth = depth;
         t->levels = (UCHAR)n;
@@ -746,7 +753,7 @@ void d3d_register_at(d3dpt_core *p, const d3dpt_surf_desc *s, ULONG offset, BOOL
         return;
     }
     if (buffer ? (!bsize || (ULONGLONG)offset + bsize > heap_end(p))
-               : (!fmt || (ULONGLONG)offset + (ULONGLONG)pitch0 * rows0 * (depth ? depth : 1) > heap_end(p))) {
+               : (!fmt || (ULONGLONG)offset + (ULONGLONG)pitch0 * rows0 * (depth ? depth : 1) > surf_end(p))) {
         return;
     }
     r = d3dpt_enc_cmd(&p->enc, D3DPT_OP_VRAM_SURFACE, sizeof(*r), (n - 1 + (depth ? 1 : 0)) * sizeof(d3dpt_u32x2));

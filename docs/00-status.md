@@ -254,12 +254,40 @@ live in its track doc; fixed things leave this list.
   - **The texture quality shown as Custom.** Crysis sets its cloud atlas
     to High's 32 only when DirectDraw's total video memory is above
     256 MB, and the heap is capped there. `DdGetAvailDriverMemory` now
-    counts the rest of a 512 MB board, none of it free: the total is
-    510 MB, the free memory stays 254.
+    counts the rest of a 512 MB board too: the total is
+    510 MB (its free memory: doc 15 "The texture pool").
   Headless at High textures and 4x anti-aliasing the first level's save
   plays at 50-56 frames/s and `sys_RestoreSpec test` finds the texture
   group at its spec. Played by hand by the user. Needs both the new
   driver and the new executor.
+
+- **Crysis on XP: 8x anti-aliasing slow, rainbow reflections**
+  (2026-12-21, branch `crysis-msaa-blits`; doc 15 "Blits", "Surfaces").
+  At 8x the first level's save played at 23-25 frames/s at 1024x768 and
+  now plays at the 60 Hz limit, as without anti-aliasing (headless, KVM,
+  RTX 5080 Laptop): every resolve of a multisampled target was done by
+  the driver in guest memory and is now the host's.
+  Changing the texture quality in a level left rainbow patches on wet
+  sand and water: the reflection cube's smaller copy was never filled
+  (its system-memory faces were not registered). DXT copies under 4
+  texels failed to be created on the host at every bind, a TEXBLT took
+  the wrong levels once the width was 1, and an ATI2 texture's levels
+  under 4x4 were never written. All are fixed, with the suite's new
+  `guest-blits`. That stage has not run whole on this machine (no
+  mtools); `D9CTEST -blits` (37 cases) and the DX8 probes were run by hand on an XP copy. Needs both the new driver
+  and the new executor. The user played it (2026-12-21): both gone, but
+  High textures with 8x dropped at the red flare and while shooting.
+  That was the 256 MB heap, full of render targets (170 MB at 1024x768),
+  so d3d9.dll evicted and sent again up to 1 GB in five seconds. The
+  driver now keeps those targets and the managed textures in the 192 MB
+  above the heap (doc 15 "The texture pool"): on the user's save, 60 Hz
+  while turning and firing, and at 1280x1024 with 8x 60 frames/s instead
+  of 8-20. The user played that too (2026-12-22): no drops. `msaatest`
+  has two new cases (`CopyRects` from targets an application cannot lock).
+  The small white dots between far palms at Low textures are the game's:
+  `r_TexAtlasSize` goes from 1024 to 512 in the level, no texture is made
+  again, and the palms' sprites are read at the new size from the old
+  atlas until the device is reset (toggle anti-aliasing, or restart).
 
 - **Vice City slow on a Windows host on 1.3.0** (the user, 2026-12-16).
   On the Mac the 1.3.0 slowdown was KosmicKrisp (Mesa patch 02), which a

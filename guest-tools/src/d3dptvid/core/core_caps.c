@@ -714,9 +714,10 @@ void d3d_caps_init(d3dpt_core *p)
     d3d_caps9.c8.GuardBandTop = -8192.0f;
     d3d_caps9.c8.GuardBandRight = 8192.0f;
     d3d_caps9.c8.GuardBandBottom = 8192.0f;
-    /* StretchRect's filters: point and linear, both done as the nearest
-     * texel for now (walk_blt9); without them the runtime refuses every
-     * scaled StretchRect */
+    /* StretchRect's filters: point and linear. The driver's own copy takes
+     * the nearest texel for both (walk_blt9); a blit between two colour
+     * targets is the host's, which filters (blt_colour). Without them the
+     * runtime refuses every scaled StretchRect */
     d3d_caps9.StretchRectFilterCaps = D3DPTFILTERCAPS_MINFPOINT | D3DPTFILTERCAPS_MAGFPOINT |
                                       D3DPTFILTERCAPS_MINFLINEAR | D3DPTFILTERCAPS_MAGFLINEAR;
     if (d3d_caps9.MaxVertexShader30InstructionSlots) {

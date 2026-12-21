@@ -313,7 +313,22 @@ This is what `ddraw.dll` → `dxg.sys` sees behind the display driver.
   reports it as `VIDMEM_ISLINEAR`, from the primary size rounded to 4 KiB
   up to 16 KiB below the command window, where the cursor image lives,
   and never past 256 MiB (`D3DPT_HEAP_MAX`). dxg's heap manager places
-  every DirectDraw surface; the driver never allocates.
+  every DirectDraw surface but the texture pool's.
+- **The texture pool** (2026-12-22): the 192 MB of a 512 MiB board
+  between that heap and the command window, which no process maps. The
+  driver allocates in it itself (`tex_alloc` in `d3dptdisp.c`, first fit,
+  `DDHAL_DRIVER_HANDLED` from `DdCreateSurface` and `DdDestroySurface`)
+  and falls back to the heap when it is full. In it go d3d9.dll's
+  lightweight mipmaps without `HINTDYNAMIC`, and the single render
+  targets and depth buffers marked `DDSCAPS2_NOTUSERLOCKABLE`. The
+  runtime does lock the latter itself, for `CopyRects` and
+  `GetRenderTargetData`: `DdLock` then maps that one surface into the
+  calling process (`tex_map`) and `DdUnlock` takes the view away. A
+  refused lock there failed every such copy. Why: with all of it in the
+  heap Crysis at High textures and 8x left d3d9.dll's resource manager
+  evicting and sending again (`buffer writes` in the executor's
+  frames/s line rise from about 100 MB in 5 s to 1 GB). The smaller
+  boards have no pool.
 - **The callbacks.**
   - `DdMapMemory` maps VRAM into the game's process through the
     miniport's `IOCTL_VIDEO_SHARE_VIDEO_MEMORY`: the heap only, not the
@@ -325,10 +340,10 @@ This is what `ddraw.dll` → `dxg.sys` sees behind the display driver.
     lands at 0xE0000000, under the OpenGL pass-through's fixed windows
     at 0xEA000000, which hide the command window.
   - `DdGetAvailDriverMemory` (the Miscellaneous callbacks, 2026-12-19)
-    counts the board past the heap as the driver's own memory with none
-    of it free. DirectDraw adds that to its heap's figures, so
-    `GetAvailableVidMem`'s total is the board's (510 MB on 512) and the
-    free memory, and `GetAvailableTextureMem`, stay the heap's (254).
+    counts the board past the heap as the driver's own memory, free
+    where the texture pool is. DirectDraw adds that to its heap's
+    figures, so `GetAvailableVidMem`'s total is the board's (510 MB on
+    512) and `GetAvailableTextureMem` starts at about 444.
     Crysis reads that total and keeps its High texture quality's cloud
     atlas (`r_DynTexAtlasCloudsMaxSize` 32) only above 256 MB; at 252 it
     set 24, and its menu showed the texture quality as Custom.
@@ -1676,13 +1691,22 @@ layer since M16 step 5, doc 19).
   chain into it, the rectangle in the source's level 0. UpdateTexture
   from a bigger chain looks the same. So a TEXBLT whose source is larger
   than its target leaves out the source's top levels until the widths
-  match and scales the rectangle down with them.
+  and heights match and scales the rectangle down with them. An ATI2
+  texture's levels under 4x4 have no room for a block in system memory;
+  the target's get the first block of the last level that has one.
 - **Blits.** BLT (StretchRect, and `GetRenderTargetData` into system
   memory), SURFACEBLT (UpdateSurface) and COLORFILL run in the driver on
   the surfaces' memory, like TEXBLT: the record ends before one that
   follows other tokens, a video-memory surface is read back first
   (nothing happens when the host has not drawn into it), and the one
-  written gets `VRAM_DIRTY`.
+  written gets `VRAM_DIRTY`. The exception is a StretchRect between two
+  different **colour targets** of one format (or X8R8G8B8 and
+  A8R8G8B8): the walker sends that BLT on as the runtime's token with
+  the levels' handles, and the host runs it on the GPU (`blt_colour`,
+  2026-12-21; the executor's side is v22's, first used by the WDDM
+  driver). Crysis resolves its multisampled HDR targets this way several
+  times a frame, and in the driver each one was two readbacks and an
+  upload.
 - **Queries.** Event and occlusion. A result goes back in the **command
   buffer**: on a successful call a DX9 runtime reads `dwErrorOffset` as
   the bytes of responses at the buffer's start (`RESPONSEQUERY`: the DP2
@@ -1699,7 +1723,15 @@ layer since M16 step 5, doc 19).
 - **Surfaces.** `d3d9.dll` registers a texture's system-memory copy
   with no pixel format (`DDRAWISURF_HASPIXELFORMAT` clear; a DXT1 one is
   its block rows' bytes wide), so the core marks it (`SURF.nopf`) and a
-  `TEXBLT` from it takes the target's format and size. An offscreen plain
+  `TEXBLT` from it takes the target's format and size. A cube's
+  system-memory faces are the same (a 128x128 DXT1 face is 256x32), so
+  `d3d_register_cube` asks for square faces only when there is a pixel
+  format (2026-12-21: such cubes were not registered, their TEXBLTs were
+  refused, and the smaller copy `SetLOD` makes kept whatever its video
+  memory held: rainbow reflections in Crysis after a texture quality
+  change). That smaller copy can be under a block wide (2x2, 1x8), which
+  D3D9 refuses as a texture's top level: the executor rounds a DXT
+  texture's size up to 4. An offscreen plain
   surface (`CreateOffscreenPlainSurface`, `GetRenderTargetData`'s target)
   needs `D3DFORMAT_OP_OFFSCREENPLAIN` on its format; the RGB formats carry
   it when the last runtime to send `DXVERSION` was DX9, never to
@@ -1732,8 +1764,8 @@ layer since M16 step 5, doc 19).
   two formats. The BLT converts inside the group through a D3DCOLOR;
   COLORFILL packs every listed format, the float ones by integer long
   division (the kernel-mode driver keeps off the FPU).
-  `StretchRectFilterCaps` claims point and linear; both take the nearest
-  texel for now. `D3DDEVCAPS2_CAN_STRETCHRECT_FROM_TEXTURES` is claimed.
+  `StretchRectFilterCaps` claims point and linear; the driver's copy
+  takes the nearest texel for both, the host's filters. `D3DDEVCAPS2_CAN_STRETCHRECT_FROM_TEXTURES` is claimed.
   A StretchRect between two video-memory depth buffers is the host's
   (v18): depth never comes back to VRAM, so the walker sends that BLT on
   as the runtime's token and the host runs DXVK's StretchRect on the two
