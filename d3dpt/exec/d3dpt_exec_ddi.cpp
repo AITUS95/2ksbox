@@ -890,7 +890,14 @@ static bool ensure_object(Exec &x, VramSurf &s) {
         /* an autogen texture (v15): DXVK makes the levels below the one the
          * guest has, again after each upload */
         bool gen = (s.d.caps & D3DPT_VS_AUTOGEN) != 0;
-        hr = x.dev->CreateTexture(s.d.width, s.d.height, gen ? 0 : s.d.levels, gen ? D3DUSAGE_AUTOGENMIPMAP : 0, s.host_fmt,
+        /* A block format's level 0 narrower or lower than a block: a managed
+         * texture's SetLOD leaves the levels above the LOD out of the copy
+         * in video memory, down to 1x8 or 2x2, which Direct3D 9 creates on
+         * no host. Made a whole block there instead: every level has the
+         * same blocks as the guest's */
+        uint32_t w = s.d.width, h = s.d.height;
+        if (fmt_dxt((uint32_t)s.host_fmt)) { if (w < 4) w = 4; if (h < 4) h = 4; }
+        hr = x.dev->CreateTexture(w, h, gen ? 0 : s.d.levels, gen ? D3DUSAGE_AUTOGENMIPMAP : 0, s.host_fmt,
                                   D3DPOOL_MANAGED, &s.tex, nullptr);
         if (FAILED(hr)) x.log("ddi: texture %ux%u fmt %u (host %u) levels %u: 0x%08x", s.d.width, s.d.height, s.d.format, s.host_fmt, s.d.levels, (unsigned)hr);
     }
@@ -3365,6 +3372,9 @@ struct Dp2 {
                             if (d.warn_once(0xf0003)) x.log("ddi: dp2: colour StretchRect %u -> %u: 0x%08x", u32(e), u32(e + 24), (unsigned)hr);
                             continue;
                         }
+                        /* the guest's pixels under a whole-surface blit are
+                         * gone: the next readback keeps none of them */
+                        if (dst->dirty) dst->shadow.clear();
                         dst->dirty = false;
                         dst->rendered = true;
                         dst->checked = true;

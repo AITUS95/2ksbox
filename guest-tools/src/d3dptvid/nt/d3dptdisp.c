@@ -52,6 +52,15 @@ typedef char d3dpt_bits_assert[
      DDRAWISURF_HASCKEYSRCBLT_ == DDRAWISURF_HASCKEYSRCBLT &&
      DDRAWISURF_HASPIXELFORMAT_ == DDRAWISURF_HASPIXELFORMAT) ? 1 : -1];
 
+/* a piece of the texture pool (tex_alloc) */
+typedef struct _TEXBLOCK {
+    struct _TEXBLOCK *next;     /* by offset */
+    ULONG off, size;
+    PUCHAR view;                /* a Lock's view of it (tex_map), NULL: none */
+    ULONG locks;                /* the Locks that share the view */
+    HANDLE pid;                 /* the process it is in */
+} TEXBLOCK;
+
 typedef struct _PDEV {
     d3dpt_core core;            /* first: a PDEV *is* a d3dpt_core to the core */
     HANDLE hDriver;             /* the miniport, for EngDeviceIoControl */
@@ -82,6 +91,9 @@ typedef struct _PDEV {
     LONG ovl_dx, ovl_dy;
     ULONG ovl_dw, ovl_dh;
     ULONG ovl_lines;            /* the first overlay calls logged */
+
+    TEXBLOCK *tex;              /* the texture pool's blocks, in order */
+    ULONG tex_used;             /* their bytes */
 } PDEV, *PPDEV;
 
 /* The PDEV whose Direct3D is on (the primary display). The core keeps the
@@ -910,6 +922,151 @@ static void d3d_callbacks_init(void)
 }
 
 
+/* ---- the texture pool
+ * The VRAM between the DirectDraw heap's end (256 MB, what a process can
+ * map, D3DPT_HEAP_MAX) and the command window: 192 MB of a 512 MB board,
+ * nothing on the smaller ones. The driver keeps there what the
+ * application cannot lock: d3d9.dll's lightweight mipmaps (their
+ * pixels come by TEXBLT) and the render targets and depth buffers the
+ * runtime marks DDSCAPS2_NOTUSERLOCKABLE. In the heap they pushed one
+ * another and the vertex buffers out: Crysis at High textures and 8x
+ * anti-aliasing filled it, and d3d9.dll's resource manager sent up to 1 GB
+ * again in five seconds. */
+static ULONG tex_start(PPDEV p)
+{
+    return (heap_end(&p->core) + 4095) & ~4095u;
+}
+
+static ULONG tex_size(PPDEV p)
+{
+    ULONG start = tex_start(p), end = surf_end(&p->core);
+
+    return p->core.cmd_offset && end > start ? end - start : 0;
+}
+
+/* the first gap that takes it; 0: none */
+static ULONG tex_alloc(PPDEV p, ULONG size)
+{
+    TEXBLOCK **at = &p->tex, *b;
+    ULONG off = tex_start(p), end = off + tex_size(p);
+
+    size = (size + 255) & ~255u;
+    if (!size || size > end - off) {
+        return 0;
+    }
+    while (*at && (*at)->off - off < size) {
+        off = (*at)->off + (*at)->size;
+        at = &(*at)->next;
+    }
+    if (!*at && end - off < size) {
+        return 0;
+    }
+    b = EngAllocMem(0, sizeof(*b), ALLOC_TAG);
+    if (!b) {
+        return 0;
+    }
+    b->off = off;
+    b->size = size;
+    b->view = NULL;
+    b->locks = 0;
+    b->pid = NULL;
+    b->next = *at;
+    *at = b;
+    p->tex_used += size;
+    return off;
+}
+
+/* the block of a surface in the pool, NULL for any other surface */
+static TEXBLOCK *tex_of(PPDEV p, PDD_SURFACE_LOCAL s)
+{
+    TEXBLOCK *b;
+
+    if (!p || !s || !s->lpGbl || (s->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY)) {
+        return NULL;
+    }
+    for (b = p->tex; b && b->off != s->lpGbl->fpVidMem; b = b->next) {
+    }
+    return b;
+}
+
+/* The runtime itself locks such a surface to copy it out (d3d8.dll's
+ * CopyRects, d3d9.dll's GetRenderTargetData): the calling process sees the
+ * one surface, from Lock to Unlock. A view starts at 64 KB. */
+#define VIEW_ALIGN 0xffffu
+
+static PUCHAR tex_map(PPDEV p, TEXBLOCK *b)
+{
+    VIDEO_SHARE_MEMORY sh;
+    VIDEO_SHARE_MEMORY_INFORMATION info;
+    HANDLE pid = EngGetCurrentProcessId();
+    DWORD ret;
+
+    if (b->view && b->pid == pid) {
+        b->locks++;
+        return b->view + (b->off & VIEW_ALIGN);
+    }
+    sh.ProcessHandle = (HANDLE)-1;          /* the calling process */
+    sh.ViewOffset = b->off & ~VIEW_ALIGN;
+    sh.ViewSize = b->size + (b->off & VIEW_ALIGN);
+    sh.RequestedVirtualAddress = NULL;
+    if (EngDeviceIoControl(p->hDriver, IOCTL_VIDEO_SHARE_VIDEO_MEMORY, &sh, sizeof(sh),
+                           &info, sizeof(info), &ret) != 0) {
+        return NULL;
+    }
+    b->view = info.VirtualAddress;
+    b->locks = 1;
+    b->pid = pid;
+    return b->view + (b->off & VIEW_ALIGN);
+}
+
+static void tex_unmap(PPDEV p, TEXBLOCK *b, BOOL all)
+{
+    VIDEO_SHARE_MEMORY sh;
+    DWORD ret;
+
+    if (!b->view || b->pid != EngGetCurrentProcessId() || (!all && --b->locks)) {
+        return;                             /* another process's view goes with it */
+    }
+    sh.ProcessHandle = (HANDLE)-1;
+    sh.ViewOffset = 0;
+    sh.ViewSize = 0;
+    sh.RequestedVirtualAddress = b->view;
+    EngDeviceIoControl(p->hDriver, IOCTL_VIDEO_UNSHARE_VIDEO_MEMORY, &sh, sizeof(sh), NULL, 0, &ret);
+    b->view = NULL;
+    b->locks = 0;
+}
+
+static BOOL tex_free(PPDEV p, ULONG off)
+{
+    TEXBLOCK **at = &p->tex, *b;
+
+    while (*at && (*at)->off < off) {
+        at = &(*at)->next;
+    }
+    b = *at;
+    if (!b || b->off != off) {
+        return FALSE;
+    }
+    tex_unmap(p, b, TRUE);
+    *at = b->next;
+    p->tex_used -= b->size;
+    EngFreeMem(b);
+    return TRUE;
+}
+
+/* DirectDraw goes off (a mode change, the end): its surfaces are gone */
+static void tex_reset(PPDEV p)
+{
+    while (p->tex) {
+        TEXBLOCK *b = p->tex;
+
+        p->tex = b->next;
+        tex_unmap(p, b, TRUE);
+        EngFreeMem(b);
+    }
+    p->tex_used = 0;
+}
+
 static DWORD APIENTRY DdMapMemory(PDD_MAPMEMORYDATA d)
 {
     PPDEV p = (PPDEV)d->lpDD->dhpdev;
@@ -1338,11 +1495,11 @@ static const GUID guid_stereomode = {
 
 /* The video memory past the DirectDraw heap (D3DPT_HEAP_MAX keeps a
  * 512 MB board's heap at 256 MB, core_flip.c heap_end), counted as the
- * driver's own and none of it free: DirectDraw adds these to its heap's
- * figures, so GetAvailableVidMem's total is the board's and its free
- * memory stays the heap's. Crysis sizes its cloud atlas by that total and
- * keeps the High texture quality's 32 only above 256 MB; with 252 it set
- * 24, and its menu showed the texture quality as Custom. AGP memory
+ * driver's own, the texture pool's gaps as free: DirectDraw adds these to
+ * its heap's figures, so GetAvailableVidMem's total is the board's. Crysis
+ * sizes its cloud atlas by that total and keeps the High texture quality's
+ * 32 only above 256 MB; with 252 it set 24, and its menu showed the
+ * texture quality as Custom. AGP memory
  * (DDSCAPS_NONLOCALVIDMEM) has none. */
 static DWORD APIENTRY DdGetAvailDriverMemory(PDD_GETAVAILDRIVERMEMORYDATA d)
 {
@@ -1353,6 +1510,7 @@ static DWORD APIENTRY DdGetAvailDriverMemory(PDD_GETAVAILDRIVERMEMORYDATA d)
     d->dwFree = 0;
     if (!(d->DDSCaps.dwCaps & 0x20000000u) && p->core.fb_len > end) {
         d->dwTotal = p->core.fb_len - end;
+        d->dwFree = tex_size(p) - p->tex_used;
     }
     d->ddRVal = DD_OK;
     return DDHAL_DRIVER_HANDLED;
@@ -1690,6 +1848,7 @@ BOOL APIENTRY DrvEnableDirectDraw(DHPDEV dhpdev, DD_CALLBACKS *cb, DD_SURFACECAL
 VOID APIENTRY DrvDisableDirectDraw(DHPDEV dhpdev)
 {
     ovl_hide((PPDEV)dhpdev);
+    tex_reset((PPDEV)dhpdev);
     dbg_puts(&((PPDEV)dhpdev)->core, "d3dptdisp: dd disabled\n");
 }
 
@@ -2087,10 +2246,42 @@ static DWORD APIENTRY DdCreateSurface(PDD_CREATESURFACEDATA d)
             sd->dwFlags |= DDSD_PITCH;
             sd->lPitch = pitch[0];
         }
+        /* the texture pool first, unless the application may lock it (a
+         * dynamic texture); the heap when that is full */
+        if (p && !(s->lpSurfMore->ddsCapsEx.dwCaps2 & DDSCAPS2_HINTDYNAMIC)) {
+            ULONG off = tex_alloc(p, size);
+
+            if (off) {
+                g->fpVidMem = off;
+                return DDHAL_DRIVER_HANDLED;
+            }
+        }
         g->dwBlockSizeX = size;
         g->dwBlockSizeY = 1;
         g->fpVidMem = DDHAL_PLEASEALLOC_BLOCKSIZE;
         return DDHAL_DRIVER_NOTHANDLED;
+    }
+    if (p && sd && d->dwSCnt == 1 && d->lplpSList[0] && d->lplpSList[0]->lpGbl && d->lplpSList[0]->lpSurfMore &&
+        (d->lplpSList[0]->lpSurfMore->ddsCapsEx.dwCaps2 & DDSCAPS2_NOTUSERLOCKABLE) &&
+        (d->lplpSList[0]->ddsCaps.dwCaps & (DDSCAPS_3DDEVICE | DDSCAPS_ZBUFFER)) &&
+        !(d->lplpSList[0]->ddsCaps.dwCaps & (DDSCAPS_SYSTEMMEMORY | DDSCAPS_PRIMARYSURFACE | DDSCAPS_BACKBUFFER |
+                                              DDSCAPS_FLIP | DDSCAPS_COMPLEX | DDSCAPS_MIPMAP | DDSCAPS_OVERLAY))) {
+        /* A render target or depth buffer the runtime marks as one the
+         * application cannot lock: the texture pool too, when it has room.
+         * Crysis holds 170 MB of them at 1024x768. dxg has set the pitch,
+         * except for a format it cannot size. */
+        PDD_SURFACE_GLOBAL g = d->lplpSList[0]->lpGbl;
+        ULONG pitch = (sd->ddpfPixelFormat.dwFlags & DDPF_FOURCC) ?
+                      (fmt_row_bytes(sd->ddpfPixelFormat.dwFourCC, g->wWidth) + 3) & ~3u : (ULONG)g->lPitch;
+        ULONG off = tex_alloc(p, pitch * g->wHeight);
+
+        if (off) {
+            g->lPitch = pitch;
+            sd->dwFlags |= DDSD_PITCH;
+            sd->lPitch = pitch;
+            g->fpVidMem = off;
+            return DDHAL_DRIVER_HANDLED;
+        }
     }
     if (!sd || !(sd->ddpfPixelFormat.dwFlags & DDPF_FOURCC)) {
         return DDHAL_DRIVER_NOTHANDLED;
@@ -2229,6 +2420,11 @@ static DWORD APIENTRY DdDestroySurface(PDD_DESTROYSURFACEDATA d)
         d3d_handle_op(&p->core, D3DPT_OP_VRAM_RELEASE, surf_handle(d->lpDDSurface));
     }
     d->ddRVal = DD_OK;
+    if (d->lpDDSurface && d->lpDDSurface->lpGbl && !(d->lpDDSurface->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY) &&
+        tex_size(p) && d->lpDDSurface->lpGbl->fpVidMem >= tex_start(p)) {
+        tex_free(p, (ULONG)d->lpDDSurface->lpGbl->fpVidMem);
+        return DDHAL_DRIVER_HANDLED;        /* the driver's own block, not dxg's */
+    }
     /* dxg frees the heap block */
     return DDHAL_DRIVER_NOTHANDLED;
 }
@@ -2250,6 +2446,7 @@ static DWORD APIENTRY DdLock(PDD_LOCKDATA d)
 {
     PPDEV p = (PPDEV)d->lpDD->dhpdev;
     PDD_SURFACE_LOCAL s = d->lpDDSurface;
+    TEXBLOCK *b;
 
     if (is_vram_z(s)) {
         zlocks++;
@@ -2265,6 +2462,24 @@ static DWORD APIENTRY DdLock(PDD_LOCKDATA d)
     if (d3d_ctx_live && s && surf_is_target(s->ddsCaps.dwCaps)) {
         d3d_register_moved(&p->core, s);
         d3d_readback(&p->core, surf_handle(s));
+    }
+    b = tex_of(p, s);
+    if (b) {                                /* the texture pool: outside DdMapMemory's view */
+        PUCHAR at = tex_map(p, b);
+
+        if (!at) {
+            d->ddRVal = DDERR_CANTLOCKSURFACE;
+            return DDHAL_DRIVER_HANDLED;
+        }
+        if (d->bHasRect) {
+            const DDPIXELFORMAT *pf = &s->lpGbl->ddpfSurface;
+            ULONG bpt = (pf->dwFlags & DDPF_FOURCC) ? fmt_row_bytes(pf->dwFourCC, 1) : pf->dwRGBBitCount / 8;
+
+            at += d->rArea.top * s->lpGbl->lPitch + d->rArea.left * (LONG)bpt;
+        }
+        d->lpSurfData = at;
+        d->ddRVal = DD_OK;
+        return DDHAL_DRIVER_HANDLED;
     }
     d->ddRVal = DD_OK;
     return DDHAL_DRIVER_NOTHANDLED;
@@ -2330,6 +2545,7 @@ static DWORD APIENTRY DdUnlock(PDD_UNLOCKDATA d)
 {
     PPDEV p = (PPDEV)d->lpDD->dhpdev;
     PDD_SURFACE_LOCAL s = d->lpDDSurface;
+    TEXBLOCK *b = tex_of(p, s);
 
     /* the guest wrote texels (or a target): the host re-reads them before use */
     if (p->core.d3d && s && !(s->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY) &&
@@ -2344,6 +2560,10 @@ static DWORD APIENTRY DdUnlock(PDD_UNLOCKDATA d)
         }
     }
     d->ddRVal = DD_OK;
+    if (b) {
+        tex_unmap(p, b, FALSE);
+        return DDHAL_DRIVER_HANDLED;
+    }
     return DDHAL_DRIVER_NOTHANDLED;
 }
 

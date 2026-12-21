@@ -212,6 +212,7 @@ typedef struct _SURF {
     UCHAR used, sysmem, buffer, levels;
     UCHAR nopf;                 /* registered with no pixel format: fmt is the mode's, a guess. d3d9.dll's
                                  * system-memory textures come so (M16); a TEXBLT takes its target's format */
+    UCHAR target;               /* video memory the host renders into (D3DPT_VS_RENDER_TARGET / PRIMARY) */
     SURF_LEVEL lv[15];          /* mip levels 1.. */
     ULONG lvh[15];              /* a render-target texture's levels 1.. by their own handles (v19; 0 = none) */
     UCHAR ck_on;                /* the key the host was told (0xff: not yet) */
@@ -345,6 +346,7 @@ void dbg_hex(d3dpt_core *c, const char *tag, ULONG v);
 /* --- core_flip.c: the heap layout, the frame counter, the vertical blank --- */
 ULONG heap_start(d3dpt_core *c);
 ULONG heap_end(d3dpt_core *c);
+ULONG surf_end(d3dpt_core *c);
 ULONG dd_heap_end(d3dpt_core *c);
 ULONG cursor_offset(d3dpt_core *c);
 ULONG ddflags(d3dpt_core *c);

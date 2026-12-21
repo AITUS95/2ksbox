@@ -1433,7 +1433,7 @@ impl Form {
     pub fn vram_512_notes(&self) -> &'static [&'static str] {
         if self.vram_512 {
             &[
-                "Games get about 250 MB of video memory, what a 256 MB card of the era offered. Crysis needs it.",
+                "Games get about 440 MB of video memory. Crysis and other games made for 256 MB cards need it.",
                 "The board takes 512 MB of the host's memory while the machine runs.",
             ]
         } else {
