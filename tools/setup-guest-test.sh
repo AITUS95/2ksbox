@@ -504,8 +504,13 @@ if [ "$FAMILY" = win98 ]; then
 else
   want "Windows XP" "the family was detected"
   want "drvinst: installed" "the display driver was installed"
-  want "FXPTL.SYS ->" "the NT device mapper was installed"
-  want "MAPMEM service: running" "the device-mapper service is running"
+  # an image with 3dfx's Voodoo 2 driver already has the mapper (its fxptl service)
+  if grep -q "the fxptl service) maps memory here already" "$LOG"; then
+    echo "PASS  3dfx's own device mapper is used"
+  else
+    want "FXPTL.SYS ->" "the NT device mapper was installed"
+    want "MAPMEM service: running" "the device-mapper service is running"
+  fi
   grep -q "d3dptvid: adapter found" "$QLOG" && echo "PASS  the miniport came up (QEMU log)" \
     || { echo "FAIL  the miniport never logged (see $QLOG)"; fails=$((fails + 1)); }
 fi
