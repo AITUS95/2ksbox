@@ -289,17 +289,18 @@ live in its track doc; fixed things leave this list.
   again, and the palms' sprites are read at the new size from the old
   atlas until the device is reset (toggle anti-aliasing, or restart).
 
-- **The player's Disc menu is short, and there is a Floppy menu**
-  (2026-12-22, user). Machine > Disc lists the disc in the drive and the
-  ones used last, eight in all (`Shelf::menu_recent`, `last_used` in
-  `discs.toml`), and the whole shelf in its All Discs submenu. Machine >
-  Floppy (`launcher_core::floppy`) lists the floppies the same way
+- **The player's Disc menu scrolls, and there is a Floppy menu**
+  (2026-12-22, user). Machine > Disc lists the disc in the drive, the
+  ones used last (`last_used` in `discs.toml`), then the rest of the
+  shelf; on GTK eight rows show and the list scrolls, with Eject and the
+  Inserts below it always in reach (`player-mitsuami/src/menu_gtk.rs`).
+  Machine > Floppy (`launcher_core::floppy`) lists the floppies used last
   (`floppies.toml`), with Insert Floppy Image… and Eject, live and for
   the next start; a file the host cannot write goes in write-protected.
-  Clear Recent Discs / Clear Recent Floppies forget the lists; the shelf
-  keeps its discs. Checked by `drive`, and in the player's window on
-  Linux with a boot floppy swapped live. The file dialog, and macOS and
-  Windows, not tried.
+  Clear Recent Discs / Clear Recent Floppies leave the one in the drive,
+  and leave the menu open on GTK; the shelf keeps its discs. Checked by
+  `drive`, and in the player's window on Linux. The file dialog, and
+  macOS and Windows, not tried.
 
 - **SETUP said "MAPMEM service: NOT running" on an XP that has had 3dfx's
   Voodoo 2 driver** (2026-12-22). That driver's own service, `fxptl`, is

@@ -105,9 +105,8 @@ impl Floppy {
             .separator()
             .item(MenuItem::new("Eject").enabled(loaded).on_select(move || self.change(FloppyDrive::eject)))
             .item(
-                MenuItem::new("Clear Recent Floppies")
-                    .enabled(move || self.model.with(FloppyDrive::has_recent))
-                    .on_select(move || self.change(FloppyDrive::clear_recent)),
+                crate::clear_item("Floppy", crate::CLEAR_ITEMS[1], move || self.change(FloppyDrive::clear_recent))
+                    .enabled(move || self.model.with(FloppyDrive::can_clear)),
             );
         if !Shelf::menu_can_pick() {
             return menu;

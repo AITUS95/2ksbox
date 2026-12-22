@@ -21,7 +21,7 @@ use crate::watch;
 use launcher_core::browse;
 use launcher_core::disc_library::{self, DISC_FILTER};
 use launcher_core::installer;
-use launcher_core::shelf::{MenuDisc, Shelf};
+use launcher_core::shelf::Shelf;
 use mitsuami::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,11 +39,6 @@ fn load(bundle: &Path) -> Shelf {
     let mut shelf = Shelf::default();
     shelf.open_for_path(bundle.to_path_buf(), &disc_library::default_path());
     shelf
-}
-
-/// What the menu shows of a shelf.
-fn listed(shelf: &Shelf) -> (Vec<MenuDisc>, Vec<MenuDisc>, bool) {
-    (shelf.menu_recent(), shelf.menu_discs(), shelf.has_recent())
 }
 
 impl Discs {
@@ -68,7 +63,7 @@ impl Discs {
     async fn reload(self) {
         let bundle = self.bundle.get_untracked();
         let fresh = spawn_blocking(move || load(&bundle)).await;
-        if listed(&fresh) != self.model.with_untracked(listed) {
+        if fresh.menu_discs() != self.model.with_untracked(Shelf::menu_discs) {
             self.model.set(fresh);
         }
     }
@@ -145,40 +140,27 @@ impl Discs {
         });
     }
 
-    /// A menu item per disc, which puts it in the drive.
-    fn items(self, discs: Vec<MenuDisc>) -> Vec<MenuItem> {
-        discs
-            .into_iter()
-            .map(|disc| {
-                let (path, in_drive) = (disc.path, disc.in_drive);
-                MenuItem::new(disc.label).checked(in_drive).on_select(move || {
-                    if !in_drive {
-                        let path = path.clone();
-                        self.change(move |s| s.insert(&path));
-                    }
-                })
-            })
-            .collect()
-    }
-
-    /// The discs used last (`Shelf::menu_recent`), with the whole shelf in
-    /// All Discs when it has others.
+    /// The shelf's discs, the one in the drive and the latest used first
+    /// (`Shelf::menu_discs`).
     pub fn menu(self) -> Menu {
         let menu = Menu::new("Disc")
             .children_with(move || {
-                let rows = self.model.with(Shelf::menu_recent);
+                let rows = self.model.with(Shelf::menu_discs);
                 if rows.is_empty() {
-                    let any = self.model.with(Shelf::menu_has_more);
-                    let text = if any { "No recent discs." } else { "No discs yet." };
-                    return vec![MenuItem::new(text).enabled(false)];
+                    return vec![MenuItem::new("No recent discs.").enabled(false)];
                 }
-                self.items(rows)
+                rows.into_iter()
+                    .map(|disc| {
+                        let (path, in_drive) = (disc.path, disc.in_drive);
+                        MenuItem::new(disc.label).checked(in_drive).on_select(move || {
+                            if !in_drive {
+                                let path = path.clone();
+                                self.change(move |s| s.insert(&path));
+                            }
+                        })
+                    })
+                    .collect()
             })
-            .submenu(
-                Menu::new("All Discs")
-                    .visible(move || self.model.with(Shelf::menu_has_more))
-                    .children_with(move || self.items(self.model.with(Shelf::menu_discs))),
-            )
             .separator()
             .item(
                 MenuItem::new("Eject")
@@ -186,9 +168,8 @@ impl Discs {
                     .on_select(move || self.change(Shelf::eject)),
             )
             .item(
-                MenuItem::new("Clear Recent Discs")
-                    .enabled(move || self.model.with(Shelf::has_recent))
-                    .on_select(move || self.change(Shelf::clear_recent)),
+                crate::clear_item("Disc", crate::CLEAR_ITEMS[0], move || self.change(Shelf::clear_recent))
+                    .enabled(move || self.model.with(Shelf::can_clear)),
             );
         if !Shelf::menu_can_pick() {
             return menu;

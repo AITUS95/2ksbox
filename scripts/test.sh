@@ -671,36 +671,35 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
   grep -q $'^in-drive\tdisc\tzork\t' <<<"$o" || { echo "zork is not marked in the drive: $o"; rc=1; }
   grep -qx $'Storage\tCD in drive\tzork.iso' <<<"$($LAUNCHERX --machine-details "$bundle")" \
     || { echo "the bundle does not boot with zork"; rc=1; }
-  # The player's Disc menu (M22): the shelf's discs in its order, zork
-  # checked; a boot disc that is not on the shelf comes first, checked.
-  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1 | sed '1,/^All Discs$/d')"
-  [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "-:guest-tools-3dfx-0000000 -:Patch 1.3 checked:zork " ] \
+  # The player's Disc menu (M22): the disc in the drive first, checked,
+  # on the shelf or not, then the shelf's others.
+  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)"
+  [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "checked:zork -:guest-tools-3dfx-0000000 -:Patch 1.3 " ] \
     || { echo "the Disc menu: $o"; rc=1; }
   truncate -s 2M "$dir/loose.iso"
   $LAUNCHERX --boot-disc "$bundle" "$dir/loose.iso" >/dev/null
-  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1 | sed '1,/^All Discs$/d')"
+  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)"
   [ "$(head -1 <<<"$o" | cut -f1,2)" = $'checked\tloose' ] && [ "$(grep -c $'^checked\t' <<<"$o")" = 1 ] \
     || { echo "a boot disc off the shelf is not first and checked in the Disc menu: $o"; rc=1; }
   $LAUNCHERX --boot-disc "$bundle" "$dir/zork.iso" >/dev/null
-  # The disc in the drive, then the ones that were in it last, eight in
-  # all, and the whole shelf under All Discs. Clear Recent Discs leaves
-  # the one in the drive, and the shelf as it was.
+  # The ones that were in the drive last come before the others. Clear
+  # Recent Discs leaves the one in the drive, and the shelf as it was; a
+  # disc is back in the menu once it is inserted.
   cp "$dir/discs.toml" "$dir/discs.kept"
-  for i in 1 2 3 4 5 6 7 8 9; do : >"$dir/game $i.iso"; done
+  for i in 1 5 9; do : >"$dir/game $i.iso"; done
   $LAUNCHERX --discs add "$dir"/game\ ?.iso >/dev/null
   $LAUNCHERX --drive "$bundle" insert "$dir/game 9.iso" >/dev/null
   $LAUNCHERX --drive "$bundle" insert "$dir/game 5.iso" >/dev/null
   $LAUNCHERX --drive "$bundle" insert "$dir/zork.iso" >/dev/null
   o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)"
-  [ "$(sed '/^All Discs$/,$d' <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "checked:zork -:game 5 -:game 9 " ] \
-    || { echo "the Disc menu's latest discs: $o"; rc=1; }
-  for i in 1 2 3 4 6 7 8; do $LAUNCHERX --drive "$bundle" insert "$dir/game $i.iso" >/dev/null; done
-  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)"
-  [ "$(sed '/^All Discs$/,$d' <<<"$o" | wc -l)" = 8 ] && [ "$(sed '1,/^All Discs$/d' <<<"$o" | wc -l)" = 12 ] \
-    || { echo "the Disc menu is not eight discs and All Discs: $o"; rc=1; }
+  [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "checked:zork -:game 5 -:game 9 -:game 1 -:guest-tools-3dfx-0000000 -:Patch 1.3 " ] \
+    || { echo "the Disc menu's order: $o"; rc=1; }
   o="$($LAUNCHERX --disc-menu "$bundle" clear 2>&1)"
-  [ "$(head -2 <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "checked:game 8 All Discs " ] && [ "$(wc -l <<<"$o")" = 14 ] \
-    || { echo "the Disc menu after Clear Recent Discs: $o"; rc=1; }
+  [ "$(cut -f1,2 <<<"$o")" = $'checked\tzork' ] || { echo "the Disc menu after Clear Recent Discs: $o"; rc=1; }
+  [ "$($LAUNCHERX --discs | wc -l)" = 6 ] || { echo "Clear Recent Discs changed the shelf"; rc=1; }
+  $LAUNCHERX --drive "$bundle" insert "$dir/game 1.iso" >/dev/null
+  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)"
+  [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "checked:game 1 -:zork " ] || { echo "the Disc menu after a clear and an insert: $o"; rc=1; }
   $LAUNCHERX --drive "$bundle" insert "$dir/zork.iso" >/dev/null
   cp "$dir/discs.kept" "$dir/discs.toml"
   # The floppy (the player's Floppy menu): on a stopped machine the bundle's.
@@ -754,7 +753,7 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
     truncate -s 2M "$dir/myst.iso"
     o="$($LAUNCHERX --disc-menu "$bundle" add "$dir/myst.iso" 2>&1)" || { echo "--disc-menu add failed: $o"; rc=1; }
     grep -q $'^checked\tmyst\t' <<<"$o" || { echo "the picked disc is not checked in the menu: $o"; rc=1; }
-    [ "$(sed '/^All Discs$/,$d' <<<"$o" | grep -c $'^checked\t')" = 1 ] || { echo "not one disc checked: $o"; rc=1; }
+    [ "$(grep -c $'^checked\t' <<<"$o")" = 1 ] || { echo "not one disc checked: $o"; rc=1; }
     grep -q $'^drive\tdisc\tmyst\t' <<<"$($LAUNCHERX --drive "$bundle")" || { echo "the tray does not hold the picked disc"; rc=1; }
     grep -q $'^myst\t' <<<"$($LAUNCHERX --discs)" || { echo "the picked disc is not on the shelf"; rc=1; }
     # A machine too busy to answer is not a stopped one: the insert fails

@@ -14,13 +14,16 @@
 use crate::bundle::Machine;
 use crate::control;
 use crate::disc_library::{self, DiscLibrary};
-use crate::shelf::{MenuDisc, MENU_RECENT};
+use crate::shelf::MenuDisc;
 use std::path::{Path, PathBuf};
 
 /// The biggest floppy there is (2.88 MB). The drive writes to its image,
 /// so a file that cannot be one (a disc, a hard disk) is refused rather
 /// than handed to the guest.
 const MAX_IMAGE: u64 = 2_949_120;
+
+/// How many floppies are remembered: a big set of install disks.
+const MAX_RECENT: usize = 30;
 
 /// `floppies.toml`, the floppies used last: the shelf's own format.
 pub fn recent_path() -> PathBuf {
@@ -109,12 +112,12 @@ impl FloppyDrive {
             path: path.to_path_buf(),
             in_drive,
         };
-        self.image().map(|p| row(p, true)).into_iter().chain(others.map(|p| row(p, false))).take(MENU_RECENT).collect()
+        self.image().map(|p| row(p, true)).into_iter().chain(others.map(|p| row(p, false))).collect()
     }
 
-    /// Whether Clear Recent Floppies has anything to clear.
-    pub fn has_recent(&self) -> bool {
-        !self.recent.is_empty()
+    /// Whether Clear Recent Floppies has anything to take away.
+    pub fn can_clear(&self) -> bool {
+        self.menu().iter().any(|f| !f.in_drive)
     }
 
     /// Clear Recent Floppies: the menu lists only the one in the drive.
@@ -169,7 +172,7 @@ impl FloppyDrive {
                         recent.push(path);
                     }
                 }
-                recent.truncate(MENU_RECENT);
+                recent.truncate(MAX_RECENT);
                 self.error = self.save_recent(recent).err();
             }
             Err(e) => self.error = Some(e),

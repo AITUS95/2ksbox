@@ -25,6 +25,8 @@
 
 mod discs;
 mod floppy;
+#[cfg(all(target_os = "linux", feature = "gtk", not(feature = "kde")))]
+mod menu_gtk;
 mod render;
 mod shaders;
 mod wake;
@@ -398,6 +400,8 @@ fn content(w: Window_) -> impl View {
             p.surface = Some(handle.clone());
             tell_refresh(p);
         });
+        #[cfg(all(target_os = "linux", feature = "gtk", not(feature = "kde")))]
+        menu_gtk::install();
         // The screen's rate again every two seconds: a window dragged to
         // another screen is not resized
         let checker = ui.clone();
@@ -586,6 +590,20 @@ fn menus(
                     with(|p| p.render.as_ref().map(Render::window_shot));
                 })),
         )
+}
+
+/// The Disc and the Floppy menu's Clear Recent items.
+const CLEAR_ITEMS: [&str; 2] = ["Clear Recent Discs", "Clear Recent Floppies"];
+
+/// One of `CLEAR_ITEMS`, in the submenu titled `page`, which stays open
+/// where it can (GTK, `menu_gtk.rs`).
+#[cfg_attr(not(all(target_os = "linux", feature = "gtk", not(feature = "kde"))), allow(unused_variables))]
+fn clear_item(page: &'static str, title: &'static str, clear: impl Fn() + 'static) -> MenuItem {
+    MenuItem::new(title).on_select(move || {
+        #[cfg(all(target_os = "linux", feature = "gtk", not(feature = "kde")))]
+        menu_gtk::keep_open(page);
+        clear();
+    })
 }
 
 /// Pause the guest, or let a paused one run again.

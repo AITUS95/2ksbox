@@ -775,16 +775,9 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
                 eprintln!("[disc-menu] {e}");
                 return Some(1);
             }
-            let print = |discs: Vec<shelf::MenuDisc>| {
-                for disc in discs {
-                    let mark = if disc.in_drive { "checked" } else { "-" };
-                    println!("{mark}\t{}\t{}", disc.label, disc.path.display());
-                }
-            };
-            print(shelf.menu_recent());
-            if shelf.menu_has_more() {
-                println!("All Discs");
-                print(shelf.menu_discs());
+            for disc in shelf.menu_discs() {
+                let mark = if disc.in_drive { "checked" } else { "-" };
+                println!("{mark}\t{}\t{}", disc.label, disc.path.display());
             }
         }
         "--floppy" => {

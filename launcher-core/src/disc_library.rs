@@ -63,10 +63,14 @@ pub struct Disc {
     pub path: PathBuf,
     /// When it was last put in a machine's drive from the launcher or the
     /// player (Unix milliseconds), for the player's Disc menu, which lists
-    /// the latest ones. Absent for a disc not inserted
+    /// the latest ones first. Absent for a disc not inserted
     /// since this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used: Option<u64>,
+    /// Off the player's Disc menu since its Clear Recent Discs, until it
+    /// is in a drive again. The shelf still has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off_menu: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -270,7 +274,7 @@ impl DiscLibrary {
         if self.position(&path).is_some() {
             return false;
         }
-        self.discs.push(Disc { label: default_label(&path), path, last_used: None });
+        self.discs.push(Disc { label: default_label(&path), path, last_used: None, off_menu: false });
         self.sort();
         true
     }
@@ -282,6 +286,7 @@ impl DiscLibrary {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let latest = self.discs.iter().filter_map(|d| d.last_used).max().map_or(0, |t| t + 1);
         self.discs[i].last_used = Some(latest.max(now.as_millis() as u64));
+        self.discs[i].off_menu = false;
         true
     }
 
@@ -292,10 +297,13 @@ impl DiscLibrary {
         discs
     }
 
-    /// Forget which discs were in a drive; they stay on the shelf. False
-    /// when there was nothing to forget.
-    pub fn clear_recent(&mut self) -> bool {
-        self.discs.iter_mut().fold(false, |any, d| d.last_used.take().is_some() || any)
+    /// Forget which discs were in a drive, and take them all off the
+    /// player's menu; they stay on the shelf.
+    pub fn clear_recent(&mut self) {
+        for disc in &mut self.discs {
+            disc.last_used = None;
+            disc.off_menu = true;
+        }
     }
 
     /// Pull `machine.toml`'s legacy per-machine `discs` lists onto the
