@@ -311,6 +311,17 @@ live in its track doc; fixed things leave this list.
   each half alone passes on an XP copy, and the user's Scarface starts
   again and again. The driver change was not run on Win98.
 
+- **The Godfather II on XP: "CPU" and "graphics card below the minimum"**
+  (2026-12-22, user). Two refusals before it starts. The processor: the
+  machine's "Core 2 Duo processor" (`Machine::core2`, `-cpu
+  core2duo,lm=off`, XP only, off by default); confirmed by the user. The
+  card: the driver did not claim `D3DPMISCCAPS_SEPARATEALPHABLEND`, the
+  one capability missing of those it reads (doc 15 "What games demand of
+  the DX9 caps"). The guest tools' driver has to be installed again.
+  `guest-alpha`, run by hand on an XP copy, fails before and passes now;
+  the game itself is not tried yet, nor the driver on Win98, which
+  shares the caps.
+
 - **The player's Disc menu scrolls, and there is a Floppy menu**
   (2026-12-22, user). Machine > Disc lists the disc in the drive, the
   ones used last (`last_used` in `discs.toml`), then the rest of the

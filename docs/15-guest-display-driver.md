@@ -1659,6 +1659,18 @@ layer since M16 step 5, doc 19).
     stencil, `TEXREPEATNOTSCALEDBYSIZE`, full compare and filter caps.
   The executor already honours the render states these claim
   (`rs_passthrough`).
+- **What games demand of the DX9 caps.** The runtime's list is not a
+  game's. The Godfather II (2009, read in its disassembly) says "your
+  graphics card does not meet the minimum requirements" unless the card
+  has ps 3.0, scissor, both depth biases,
+  `D3DPMISCCAPS_SEPARATEALPHABLEND` and `MRTPOSTPIXELSHADERBLENDING`,
+  `D3DDEVCAPS2_STREAMOFFSET`, an R32F render-target texture and
+  `D3DUSAGE_QUERY_POSTPIXELSHADER_BLENDING` on the back buffer's format.
+  Only `SEPARATEALPHABLEND` was missing, though render states 206..209
+  always reached the host; claimed since 2026-12-22 (the WDDM driver
+  already did). Its other test, the display's name against "NVIDIA
+  GeForce" / "ATI Radeon" and a model number, only picks the default
+  quality. Test: `guest-alpha`.
 - **The tokens.** Declarations and vertex shader code arrive apart.
   `SETVERTEXSHADERDECL` shares DX8's handle space (bit 0 set: a
   declaration, else an FVF), so the walker consumes it as it does DX8's

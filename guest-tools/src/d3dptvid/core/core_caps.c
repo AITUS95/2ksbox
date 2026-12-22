@@ -737,6 +737,10 @@ void d3d_caps_init(d3dpt_core *p)
     d3d_caps9.NumSimultaneousRTs = 4;
     d3d_caps9.c8.PrimitiveMiscCaps |= D3DPMISCCAPS_INDEPENDENTWRITEMASKS_ | D3DPMISCCAPS_MRTINDEPENDENTBITDEPTHS_ |
                                       D3DPMISCCAPS_MRTPOSTPIXELSHADERBLENDING_;
+    /* the alpha channel's own blend (render states 206..209, which reach
+     * DXVK as they are), as every GeForce since the FX has it. The
+     * Godfather II refuses the card without it */
+    d3d_caps9.c8.PrimitiveMiscCaps |= D3DPMISCCAPS_SEPARATEALPHABLEND_;
     d3d_caps9.NumberOfAdaptersInGroup = 1;
 }
 
