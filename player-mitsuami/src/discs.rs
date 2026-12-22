@@ -140,12 +140,14 @@ impl Discs {
         });
     }
 
+    /// The shelf's discs, the one in the drive and the latest used first
+    /// (`Shelf::menu_discs`).
     pub fn menu(self) -> Menu {
         let menu = Menu::new("Disc")
             .children_with(move || {
                 let rows = self.model.with(Shelf::menu_discs);
                 if rows.is_empty() {
-                    return vec![MenuItem::new("No discs yet.").enabled(false)];
+                    return vec![MenuItem::new("No recent discs.").enabled(false)];
                 }
                 rows.into_iter()
                     .map(|disc| {
@@ -164,6 +166,10 @@ impl Discs {
                 MenuItem::new("Eject")
                     .enabled(move || self.model.with(|s| s.drive().is_some()))
                     .on_select(move || self.change(Shelf::eject)),
+            )
+            .item(
+                crate::clear_item("Disc", crate::CLEAR_ITEMS[0], move || self.change(Shelf::clear_recent))
+                    .enabled(move || self.model.with(Shelf::can_clear)),
             );
         if !Shelf::menu_can_pick() {
             return menu;

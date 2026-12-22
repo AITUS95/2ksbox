@@ -61,6 +61,16 @@ pub struct Disc {
     /// What to call it in a list. Defaults to the file name.
     pub label: String,
     pub path: PathBuf,
+    /// When it was last put in a machine's drive from the launcher or the
+    /// player (Unix milliseconds), for the player's Disc menu, which lists
+    /// the latest ones first. Absent for a disc not inserted
+    /// since this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used: Option<u64>,
+    /// Off the player's Disc menu since its Clear Recent Discs, until it
+    /// is in a drive again. The shelf still has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off_menu: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -264,9 +274,36 @@ impl DiscLibrary {
         if self.position(&path).is_some() {
             return false;
         }
-        self.discs.push(Disc { label: default_label(&path), path });
+        self.discs.push(Disc { label: default_label(&path), path, last_used: None, off_menu: false });
         self.sort();
         true
+    }
+
+    /// `path` has just gone in a drive. False when it is not on the shelf.
+    /// Always later than every other disc's, whatever the clock says.
+    pub fn mark_used(&mut self, path: &Path) -> bool {
+        let Some(i) = self.position(path) else { return false };
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let latest = self.discs.iter().filter_map(|d| d.last_used).max().map_or(0, |t| t + 1);
+        self.discs[i].last_used = Some(latest.max(now.as_millis() as u64));
+        self.discs[i].off_menu = false;
+        true
+    }
+
+    /// The discs that were in a drive, the latest first.
+    pub fn recent(&self) -> Vec<&Disc> {
+        let mut discs: Vec<&Disc> = self.discs.iter().filter(|d| d.last_used.is_some()).collect();
+        discs.sort_by_key(|d| std::cmp::Reverse(d.last_used));
+        discs
+    }
+
+    /// Forget which discs were in a drive, and take them all off the
+    /// player's menu; they stay on the shelf.
+    pub fn clear_recent(&mut self) {
+        for disc in &mut self.discs {
+            disc.last_used = None;
+            disc.off_menu = true;
+        }
     }
 
     /// Pull `machine.toml`'s legacy per-machine `discs` lists onto the

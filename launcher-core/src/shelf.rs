@@ -35,6 +35,10 @@ use crate::control;
 use crate::disc_library::{self, Disc, DiscKind, DiscLibrary};
 use std::path::{Path, PathBuf};
 
+/// How many discs or floppies the player's menus show at once where the
+/// list scrolls by itself (GTK; user, 2026-12-22).
+pub const MENU_ROWS: usize = 8;
+
 /// What the window needs when it was opened for a particular machine.
 struct MachineContext {
     bundle_path: PathBuf,
@@ -298,6 +302,7 @@ impl Shelf {
     /// the disc in the tray now as well.
     pub fn insert(&mut self, disc: &Path) {
         let label = self.label_for(disc);
+        let before = self.drive().map(Path::to_path_buf);
         if self.running() {
             self.insert_live(disc);
             if self.error.is_some() {
@@ -307,6 +312,12 @@ impl Shelf {
         }
         if self.set_boot(Some(disc.to_path_buf())).is_some() {
             self.status = Some(format!("inserted {label}"));
+            // The disc it replaces may have got there another way (the
+            // wizard, the guest): it is a recent one too.
+            if let Some(before) = before.filter(|b| !self.library.recent().iter().any(|d| d.path == *b)) {
+                self.dirty |= self.library.mark_used(&before);
+            }
+            self.dirty |= self.library.mark_used(disc);
         }
     }
 
@@ -327,26 +338,35 @@ impl Shelf {
         !crate::grants::sandboxed()
     }
 
-    /// The player's Disc menu (track M22): the shelf's discs in its order,
-    /// the one in the drive checked, and before them a disc the drive
-    /// holds that is not on the shelf (one removed from it since), so the
-    /// menu always says what is in the drive. Empty for a shelf opened
-    /// with no machine.
+    /// The player's Disc menu (track M22): the disc in the drive, checked
+    /// (on the shelf or not), then the ones that were in a drive last, the
+    /// latest first, then the others in the shelf's order. Clear Recent
+    /// Discs takes all but the first away. Empty for a shelf opened with
+    /// no machine.
     pub fn menu_discs(&self) -> Vec<MenuDisc> {
         if self.machine.is_none() {
             return Vec::new();
         }
         let drive = self.drive();
-        let mut rows = Vec::new();
-        if let Some(path) = drive.filter(|p| self.library.position(p).is_none()) {
-            rows.push(MenuDisc { label: self.label_for(path), path: path.to_path_buf(), in_drive: true });
-        }
-        rows.extend(self.library.discs.iter().map(|d| MenuDisc {
-            label: d.label.clone(),
-            path: d.path.clone(),
-            in_drive: drive == Some(d.path.as_path()),
-        }));
-        rows
+        let row = |path: &Path, in_drive| MenuDisc { label: self.label_for(path), path: path.to_path_buf(), in_drive };
+        let unused = self.library.discs.iter().filter(|d| d.last_used.is_none() && !d.off_menu);
+        let others = self.library.recent().into_iter().chain(unused).filter(|d| drive != Some(d.path.as_path()));
+        drive.map(|p| row(p, true)).into_iter().chain(others.map(|d| row(&d.path, false))).collect()
+    }
+
+    /// Whether the Disc menu's Clear Recent Discs has anything to take
+    /// away.
+    pub fn can_clear(&self) -> bool {
+        self.menu_discs().iter().any(|d| !d.in_drive)
+    }
+
+    /// Clear Recent Discs: the menu lists only the disc in the drive, and
+    /// each other one again once it is inserted (the launcher's Discs
+    /// window, Insert Disc Image…). The shelf keeps them all.
+    pub fn clear_recent(&mut self) {
+        self.library.clear_recent();
+        self.dirty = true;
+        self.status = Some("recent discs cleared".into());
     }
 
     pub fn insert_row(&mut self, row: usize) {

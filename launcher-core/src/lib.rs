@@ -54,6 +54,8 @@ pub mod editor;
 pub mod fatal;
 // The one question a launcher with no shader presets asks on the way up.
 pub mod firstrun;
+// The machine's A: drive, the player's Floppy menu.
+pub mod floppy;
 // What a sandboxed macOS launcher may open again after a restart: a
 // security-scoped bookmark per picked file.
 pub mod grants;

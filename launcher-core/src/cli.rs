@@ -14,7 +14,7 @@
 //! `LAUNCHER_SHOT` and `LAUNCHER_SCREEN` (its `src/shot.rs`).
 
 use crate::bundle::{self, Family, Machine, Music, Optimization, Sound};
-use crate::{browse, clone_machine, control, disc_library, firstrun, grants, library, machines, player, preview,
+use crate::{browse, clone_machine, control, disc_library, firstrun, floppy, grants, library, machines, player, preview,
     shader_library, shader_profile, shader_source, shelf, snaps, wizard};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -734,6 +734,7 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
                 (None, _) => {}
                 _ => panic!("{usage}"),
             }
+            shelf.flush_reporting();
             if let Err(e) = shelf.last_result() {
                 eprintln!("[drive] {e}");
                 return Some(1);
@@ -755,13 +756,15 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
             // `add <disc>` is its Insert Disc Image… / Insert Folder…,
             // which put the disc on the shelf and in the drive;
             // `installer <setup.exe>` its Insert Game Installer…, which
-            // unpacks it and puts the game's disc in the drive.
-            let usage = "usage: --disc-menu <machine.toml> [add <disc> | installer <setup.exe>]";
+            // unpacks it and puts the game's disc in the drive; `clear`
+            // its Clear Recent Discs.
+            let usage = "usage: --disc-menu <machine.toml> [add <disc> | installer <setup.exe> | clear]";
             let path: PathBuf = args.next().expect(usage).into();
             let mut shelf = shelf::Shelf::default();
             shelf.open_for_path(path, &disc_library::default_path());
             match (args.next().as_deref(), args.next()) {
                 (Some("add"), Some(disc)) => shelf.add_and_insert(disc.into()),
+                (Some("clear"), None) => shelf.clear_recent(),
                 #[cfg(feature = "installer")]
                 (Some("installer"), Some(setup)) => shelf.unpack_and_insert(Path::new(&setup)),
                 (None, _) => {}
@@ -775,6 +778,30 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
             for disc in shelf.menu_discs() {
                 let mark = if disc.in_drive { "checked" } else { "-" };
                 println!("{mark}\t{}\t{}", disc.label, disc.path.display());
+            }
+        }
+        "--floppy" => {
+            // Headless equivalent of the player's Floppy menu: whether the
+            // machine runs, and the floppies it lists, the one in the
+            // drive checked; `clear` is its Clear Recent Floppies.
+            let usage = "usage: --floppy <machine.toml> [insert <image>|eject|clear]";
+            let mut drive = floppy::FloppyDrive::open(args.next().expect(usage).into());
+            match (args.next().as_deref(), args.next()) {
+                (Some("insert"), Some(image)) => drive.insert(Path::new(&image)),
+                (Some("eject"), None) => drive.eject(),
+                (Some("clear"), None) => drive.clear_recent(),
+                (None, _) => {}
+                _ => panic!("{usage}"),
+            }
+            if let Some(e) = drive.error() {
+                eprintln!("[floppy] {e}");
+                return Some(1);
+            }
+            println!("running\t{}", drive.running());
+            println!("present\t{}", drive.present());
+            for floppy in drive.menu() {
+                let mark = if floppy.in_drive { "checked" } else { "-" };
+                println!("{mark}\t{}\t{}", floppy.label, floppy.path.display());
             }
         }
         "--snapshots" => {

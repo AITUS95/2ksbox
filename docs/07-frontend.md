@@ -548,9 +548,8 @@ The fields, and why each is what it is:
   model for the machine the player runs: the launcher names the bundle
   (`--machine`, `player::machine_args`), and the menu (Machine > Disc
   since 2026-10-20, user; a menu of its own in the bar before) lists
-  `Shelf::menu_discs` (the shelf in its order, the disc in the drive
-  checked, one off the shelf first), with Eject, Insert Disc Image…,
-  Insert Folder as Disc… (`add_and_insert`: on the shelf and in the
+  the shelf's discs, the one in the drive checked, with Eject, Insert
+  Disc Image…, Insert Folder as Disc… (`add_and_insert`: on the shelf and in the
   drive at once, the shelf republished to the drive) and Insert Game
   Installer… (below). The Inserts
   are left out in the App Sandbox (`Shelf::menu_can_pick`, 2026-10-26,
@@ -571,6 +570,37 @@ The fields, and why each is what it is:
   prints its rows; the `drive` check covers it. The player links
   `launcher-core` without its `download` feature, so no TLS stack
   (ADR-009, ADR-010).
+  It lists the disc in the drive, then the ones that were in one last,
+  the latest first, then the shelf's others in its order
+  (`Shelf::menu_discs`, 2026-12-22, user). An insert from the launcher or
+  the player writes the time into the disc's `last_used` in `discs.toml`;
+  one the guest makes with `CDSHELF` does not, but the disc it left in
+  the drive counts once another replaces it. Clear Recent Discs leaves
+  only the disc in the drive: the others are `off_menu` in `discs.toml`
+  until they are inserted again, and stay on the shelf.
+  On GTK thirty rows filled the screen, so a section of more than eight
+  (`shelf::MENU_ROWS`) scrolls by itself, and the Clear items leave the
+  menu open. Neither is in mitsuami: `player-mitsuami/src/menu_gtk.rs`
+  puts the section's rows in a scrolled window inside GTK's popover, and
+  opens the popover mitsuami rebuilds at the page the old one was on; it
+  also takes the Clear rows' clicks first, since GTK closes at one. It
+  finds GTK's private widgets by type name and does nothing if they are
+  not there. AppKit, WinUI and Kirigami menus are the platform's own and
+  close at every choice.
+- **The player's Floppy menu** (2026-12-22, user), under Disc: the image
+  in A:, the ones used last (thirty at most, kept for every machine in
+  `floppies.toml` beside `discs.toml`, in its format), Eject, Clear
+  Recent Floppies and Insert Floppy Image… (left out in the App Sandbox, as
+  the Disc menu's Inserts are). The model is `launcher_core::floppy`: it
+  writes `floppy` in the bundle, the wizard's field, and on a running
+  machine first swaps the disk through the monitor, so an image QEMU
+  refuses is not what the machine starts with; a machine too busy to
+  answer is a failure too, never a change for the next start only. The drive is QEMU's own
+  `floppy0`, addressed by the qdev path `query-block` gives. A file over
+  2.88 MB is refused, since the guest writes to what is in the drive, and
+  one the host cannot write goes in read-only, on the command line too.
+  Not on Windows 11, whose board has no floppy controller. `launcherx
+  --floppy` drives it; the `drive` check covers it.
 - **A game's installer, unpacked on the host** (2026-11-23, user: GOG's
   installers need a recent Windows, so a 98 / XP / DOS guest cannot run
   them). Add > Game installer… (or an `.exe` dropped on the shelf) reads

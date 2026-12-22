@@ -2085,6 +2085,12 @@ impl Machine {
         self.boot.unwrap_or_default()
     }
 
+    /// Whether the machine has an A: drive: Windows 11's (a q35) has no
+    /// floppy controller.
+    pub fn has_floppy_drive(&self) -> bool {
+        !self.family.is_modern()
+    }
+
     pub fn effective_board(&self) -> &str {
         self.board.as_deref().unwrap_or(LEGACY_BOARD)
     }
@@ -2180,7 +2186,10 @@ impl Machine {
         // to probe and QEMU otherwise both warns and refuses writes to
         // the boot sector.
         if let Some(floppy) = &self.floppy {
-            args.extend(["-drive".into(), format!("file={},if=floppy,index=0,format=raw", opt_value(&floppy.display().to_string()))]);
+            // One the host cannot write is a write-protected disk.
+            let protect = if crate::floppy::writable(floppy) || !floppy.exists() { "" } else { ",readonly=on" };
+            let file = opt_value(&floppy.display().to_string());
+            args.extend(["-drive".into(), format!("file={file},if=floppy,index=0,format=raw{protect}")]);
         }
         if let Some(order) = self.effective_boot().order() {
             args.extend(["-boot".into(), format!("order={order}")]);
