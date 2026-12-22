@@ -299,6 +299,18 @@ live in its track doc; fixed things leave this list.
   `D3DPT_DP2_TRACE` works again: it only ended a frame at a readback,
   and flips stopped being one in protocol v30.
 
+- **Scarface on XP: the second run in a session froze after the intro**
+  (2026-12-22, user; doc 15 "Queries"). The game exits with its queries
+  alive; the driver lost them with the device object the mode switch
+  replaced and numbered the next game's from 1 again, over the ones the
+  host still had, which refused them. The executor now lets an XP or 9x
+  query take a live one's handle (enough alone, with a driver already
+  installed), and the driver's query table is global like its contexts.
+  Any full-screen Direct3D 9 game with occlusion queries was open to it.
+  New `guest-query` (`D9CTEST -query`): two of three runs hung before;
+  each half alone passes on an XP copy, and the user's Scarface starts
+  again and again. The driver change was not run on Win98.
+
 - **The player's Disc menu scrolls, and there is a Floppy menu**
   (2026-12-22, user). Machine > Disc lists the disc in the drive, the
   ones used last (`last_used` in `discs.toml`), then the rest of the
