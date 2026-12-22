@@ -308,8 +308,8 @@ live in its track doc; fixed things leave this list.
   installed), and the driver's query table is global like its contexts.
   Any full-screen Direct3D 9 game with occlusion queries was open to it.
   New `guest-query` (`D9CTEST -query`): two of three runs hung before;
-  each half alone passes on an XP copy. Scarface itself to be tried by
-  the user; the driver change not run on Win98.
+  each half alone passes on an XP copy, and the user's Scarface starts
+  again and again. The driver change was not run on Win98.
 
 - **The player's Disc menu scrolls, and there is a Floppy menu**
   (2026-12-22, user). Machine > Disc lists the disc in the drive, the
