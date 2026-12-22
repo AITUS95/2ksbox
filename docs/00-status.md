@@ -319,8 +319,8 @@ live in its track doc; fixed things leave this list.
   one capability missing of those it reads (doc 15 "What games demand of
   the DX9 caps"). The guest tools' driver has to be installed again.
   `guest-alpha`, run by hand on an XP copy, fails before and passes now;
-  the game itself is not tried yet, nor the driver on Win98, which
-  shares the caps.
+  the user's game starts with both. The driver was not run on Win98,
+  which shares the caps.
 
 - **The player's Disc menu scrolls, and there is a Floppy menu**
   (2026-12-22, user). Machine > Disc lists the disc in the drive, the
