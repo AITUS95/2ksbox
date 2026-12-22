@@ -1323,6 +1323,13 @@ pub struct Machine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub d3d9: Option<D3d9>,
 
+    /// A Core 2 Duo (`-cpu core2duo`) in place of doc 06's Pentium III,
+    /// on XP only: games of the later 2000s need SSE2 and check for it
+    /// (The Godfather II will not start without). Off unless picked,
+    /// since the Pentium III is what every other XP game was proved on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub core2: bool,
+
     /// Present our adapter to games as an NVIDIA card: PCI vendor 10de
     /// in place of our own 1234 (`-device d3dpt-vga,nvidia-id=on`), the
     /// vendor XP's Direct3D reports. Some games enable a feature only on
@@ -1687,6 +1694,7 @@ impl Machine {
             cpu_speed: Some(default_cpu_speed(family)),
             video: default_video(family),
             d3d9: Some(D3d9::Auto),
+            core2: false,
             nvidia_id: false,
             vram_512: false,
             sound: Some(default_sound(family)),
@@ -2125,7 +2133,12 @@ impl Machine {
             "-cpu".into(),
             format!(
                 "{}{}",
-                if self.family == Family::Win7 { "max" } else { "pentium3" },
+                match self.family {
+                    Family::Win7 => "max",
+                    // no 64-bit mode in qemu-system-i386, which warns
+                    Family::Xp if self.core2 => "core2duo,lm=off",
+                    _ => "pentium3",
+                },
                 self.optimization_props(Knob::Cpu)
             ),
             "-drive".into(),

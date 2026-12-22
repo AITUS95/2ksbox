@@ -842,9 +842,20 @@ cpus_check() { # the processor count: XP and 7 under hardware virtualization, Wi
   edit "$xp" tcg - || { echo "--wizard-edit tcg failed"; return 1; }
   [ -z "$(smp "$xp")" ] || { echo "an emulated XP machine has -smp $(smp "$xp")"; rc=1; }
   grep -qx "cpus = $n" "$xp" || { echo "emulation lost the count"; rc=1; }
+  # The model: a Pentium III until the Core 2 Duo is picked (the 21st field), on XP only.
+  model() { $LAUNCHERX --print-args "$1" | grep -o -- '-cpu [a-z0-9]*' | cut -d' ' -f2; }
+  pick() { $LAUNCHERX --wizard-edit "$1" - - - - - - - - - - - - - - - - - - - - "$2" >/dev/null 2>&1; }
+  [ "$(model "$xp")" = pentium3 ] || { echo "XP starts on $(model "$xp")"; rc=1; }
+  pick "$xp" core2 || { echo "--wizard-edit core2 failed"; return 1; }
+  [ "$(model "$xp")" = core2duo ] || { echo "XP with core2: $(model "$xp")"; rc=1; }
+  grep -q $'\tProcessor type\tCore 2 Duo' <<<"$($LAUNCHERX --machine-details "$xp" 2>&1)" || { echo "XP's details miss the Core 2 Duo"; rc=1; }
+  pick "$xp" pentium3
+  { [ "$(model "$xp")" = pentium3 ] && ! grep -q '^core2' "$xp"; } || { echo "XP did not go back to the Pentium III"; rc=1; }
   # Windows 98 has one, whatever is asked.
   w98="$($LAUNCHERX --new win98 W98 "$dir/disk.qcow2")" || { echo "--new win98 failed"; return 1; }
   edit "$w98" kvm 4 || { echo "--wizard-edit win98 failed"; return 1; }
+  pick "$w98" core2
+  [ "$(model "$w98")" = pentium3 ] || { echo "Windows 98 took a $(model "$w98")"; rc=1; }
   [ -z "$(smp "$w98")" ] || { echo "Windows 98 has -smp $(smp "$w98")"; rc=1; }
   grep -q '^cpus' "$w98" && { echo "Windows 98's bundle has a count"; rc=1; }
   grep -q $'\tProcessors\t' <<<"$($LAUNCHERX --machine-details "$w98" 2>&1)" && { echo "Windows 98 shows a Processors row"; rc=1; }
