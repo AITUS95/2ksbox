@@ -651,9 +651,19 @@ static void back_alpha(IDirect3D9 *d3d, HWND wnd)
             say("FAIL %s: CreateDevice 0x%08lx\n", what, hr);
             continue;
         }
-        IDirect3DDevice9_CreateRenderTarget(dev, 640, 480, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &copy, NULL);
+        hr = IDirect3DDevice9_CreateRenderTarget(dev, 640, 480, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &copy,
+                                                 NULL);
+        if (FAILED(hr)) {                               /* nothing was tested: not a pass */
+            bad++;
+            say("FAIL %s: CreateRenderTarget 0x%08lx\n", what, hr);
+        }
         for (frame = 0; frame < 2 && copy; frame++) {   /* both buffers of the chain */
-            IDirect3DDevice9_GetBackBuffer(dev, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb);
+            hr = IDirect3DDevice9_GetBackBuffer(dev, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb);
+            if (FAILED(hr)) {
+                bad++;
+                say("FAIL %s: GetBackBuffer 0x%08lx\n", what, hr);
+                break;
+            }
             IDirect3DSurface9_GetDesc(bb, &desc);
             clear_rt(dev, bb, 0x40203040);
             hr = IDirect3DDevice9_StretchRect(dev, bb, NULL, copy, NULL, D3DTEXF_NONE);
