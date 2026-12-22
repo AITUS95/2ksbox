@@ -289,6 +289,16 @@ live in its track doc; fixed things leave this list.
   again, and the palms' sprites are read at the new size from the old
   atlas until the device is reset (toggle anti-aliasing, or restart).
 
+- **Scarface on XP: dark patches of shadow on the characters** (2026-12-22,
+  user; doc 15 "A back buffer's alpha"). A full-screen A8R8G8B8 back
+  buffer lost its alpha, which the game uses to keep its shadows off its
+  characters. The executor now keeps it; the driver and the protocol are
+  unchanged. Seen fixed on the title screen, which now matches a
+  recording of the PC version, and in play by the user. The
+  new `guest-alpha` was run by hand on an XP copy (no mtools here).
+  `D3DPT_DP2_TRACE` works again: it only ended a frame at a readback,
+  and flips stopped being one in protocol v30.
+
 - **The player's Disc menu scrolls, and there is a Floppy menu**
   (2026-12-22, user). Machine > Disc lists the disc in the drive, the
   ones used last (`last_used` in `discs.toml`), then the rest of the
