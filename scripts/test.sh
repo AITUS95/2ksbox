@@ -673,17 +673,18 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
     || { echo "the bundle does not boot with zork"; rc=1; }
   # The player's Disc menu (M22): the shelf's discs in its order, zork
   # checked; a boot disc that is not on the shelf comes first, checked.
-  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)" || { echo "--disc-menu failed: $o"; return 1; }
+  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1 | sed '1,/^All Discs$/d')"
   [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "-:guest-tools-3dfx-0000000 -:Patch 1.3 checked:zork " ] \
     || { echo "the Disc menu: $o"; rc=1; }
   truncate -s 2M "$dir/loose.iso"
   $LAUNCHERX --boot-disc "$bundle" "$dir/loose.iso" >/dev/null
-  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)"
+  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1 | sed '1,/^All Discs$/d')"
   [ "$(head -1 <<<"$o" | cut -f1,2)" = $'checked\tloose' ] && [ "$(grep -c $'^checked\t' <<<"$o")" = 1 ] \
     || { echo "a boot disc off the shelf is not first and checked in the Disc menu: $o"; rc=1; }
   $LAUNCHERX --boot-disc "$bundle" "$dir/zork.iso" >/dev/null
-  # A shelf longer than the menu: the disc in the drive, then the ones
-  # inserted last, eight in all, and the whole shelf under All Discs.
+  # The disc in the drive, then the ones that were in it last, eight in
+  # all, and the whole shelf under All Discs. Clear Recent Discs leaves
+  # the one in the drive, and the shelf as it was.
   cp "$dir/discs.toml" "$dir/discs.kept"
   for i in 1 2 3 4 5 6 7 8 9; do : >"$dir/game $i.iso"; done
   $LAUNCHERX --discs add "$dir"/game\ ?.iso >/dev/null
@@ -691,15 +692,21 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
   $LAUNCHERX --drive "$bundle" insert "$dir/game 5.iso" >/dev/null
   $LAUNCHERX --drive "$bundle" insert "$dir/zork.iso" >/dev/null
   o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)"
-  [ "$(head -4 <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "checked:zork -:game 5 -:game 9 -:game 1 " ] \
+  [ "$(sed '/^All Discs$/,$d' <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "checked:zork -:game 5 -:game 9 " ] \
     || { echo "the Disc menu's latest discs: $o"; rc=1; }
+  for i in 1 2 3 4 6 7 8; do $LAUNCHERX --drive "$bundle" insert "$dir/game $i.iso" >/dev/null; done
+  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)"
   [ "$(sed '/^All Discs$/,$d' <<<"$o" | wc -l)" = 8 ] && [ "$(sed '1,/^All Discs$/d' <<<"$o" | wc -l)" = 12 ] \
     || { echo "the Disc menu is not eight discs and All Discs: $o"; rc=1; }
+  o="$($LAUNCHERX --disc-menu "$bundle" clear 2>&1)"
+  [ "$(head -2 <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "checked:game 8 All Discs " ] && [ "$(wc -l <<<"$o")" = 14 ] \
+    || { echo "the Disc menu after Clear Recent Discs: $o"; rc=1; }
+  $LAUNCHERX --drive "$bundle" insert "$dir/zork.iso" >/dev/null
   cp "$dir/discs.kept" "$dir/discs.toml"
   # The floppy (the player's Floppy menu): on a stopped machine the bundle's.
   truncate -s 1440K "$dir/boot.img" "$dir/disk2.img"; chmod a-w "$dir/disk2.img"; truncate -s 4M "$dir/big.img"
   o="$($LAUNCHERX --floppy "$bundle" insert "$dir/boot.img" 2>&1)" || { echo "--floppy insert failed: $o"; rc=1; }
-  grep -q $'^drive\tboot\t' <<<"$o" || { echo "the floppy after insert: $o"; rc=1; }
+  grep -q $'^checked\tboot\t' <<<"$o" || { echo "the floppy after insert: $o"; rc=1; }
   $LAUNCHERX --print-args "$bundle" | grep -q "boot.img,if=floppy,index=0,format=raw " || { echo "the machine does not start with the floppy"; rc=1; }
   o="$($LAUNCHERX --floppy "$bundle" insert "$dir/big.img" 2>&1)" && { echo "a 4 MB file went in the floppy drive"; rc=1; }
   # Running: the card is the tray, read from the monitor. A paused QEMU
@@ -715,14 +722,19 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
     # The running floppy drive: empty here whatever the bundle says; a
     # write-protected image goes in, now and at the next start; Eject.
     o="$($LAUNCHERX --floppy "$bundle" 2>&1)"
-    [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "running:true drive:No floppy in the drive. " ] || { echo "the running floppy drive: $o"; rc=1; }
+    [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "running:true present:true -:boot " ] || { echo "the running floppy drive: $o"; rc=1; }
     $LAUNCHERX --floppy "$bundle" insert "$dir/boot.img" >/dev/null 2>&1 || { echo "a live floppy insert failed"; rc=1; }
     $LAUNCHERX --floppy "$bundle" insert "$dir/disk2.img" >/dev/null 2>&1 || { echo "a live swap to a read-only floppy failed"; rc=1; }
     o="$($LAUNCHERX --floppy "$bundle" 2>&1)"
-    grep -qx $'drive\tdisk2\t'"$dir/disk2.img" <<<"$o" || { echo "the drive after a live swap: $o"; rc=1; }
+    [ "$(tail -n +3 <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "checked:disk2 -:boot " ] || { echo "the drive after a live swap: $o"; rc=1; }
     $LAUNCHERX --print-args "$bundle" | grep -q "disk2.img,if=floppy,index=0,format=raw,readonly=on " || { echo "a live insert did not set the start's floppy"; rc=1; }
     $LAUNCHERX --floppy "$bundle" eject >/dev/null 2>&1 || { echo "a live floppy eject failed"; rc=1; }
-    grep -q "No floppy in the drive" <<<"$($LAUNCHERX --floppy "$bundle" 2>&1)" || { echo "the floppy is still in after Eject"; rc=1; }
+    # Eject keeps the floppies used last, the latest first; Clear Recent
+    # Floppies forgets them.
+    o="$($LAUNCHERX --floppy "$bundle" 2>&1)"
+    [ "$(tail -n +3 <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "-:disk2 -:boot " ] || { echo "the floppies after Eject: $o"; rc=1; }
+    o="$($LAUNCHERX --floppy "$bundle" clear 2>&1)"
+    [ "$(wc -l <<<"$o")" = 2 ] || { echo "the floppies after Clear Recent Floppies: $o"; rc=1; }
     $LAUNCHERX --print-args "$bundle" | grep -q "if=floppy" && { echo "the machine still starts with the ejected floppy"; rc=1; }
     o="$($LAUNCHERX --drive "$bundle" 2>&1)"
     grep -qx $'running\ttrue' <<<"$o" || { echo "a running machine reads as stopped: $o"; rc=1; }
@@ -742,9 +754,15 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
     truncate -s 2M "$dir/myst.iso"
     o="$($LAUNCHERX --disc-menu "$bundle" add "$dir/myst.iso" 2>&1)" || { echo "--disc-menu add failed: $o"; rc=1; }
     grep -q $'^checked\tmyst\t' <<<"$o" || { echo "the picked disc is not checked in the menu: $o"; rc=1; }
-    [ "$(grep -c $'^checked\t' <<<"$o")" = 1 ] || { echo "not one disc checked: $o"; rc=1; }
+    [ "$(sed '/^All Discs$/,$d' <<<"$o" | grep -c $'^checked\t')" = 1 ] || { echo "not one disc checked: $o"; rc=1; }
     grep -q $'^drive\tdisc\tmyst\t' <<<"$($LAUNCHERX --drive "$bundle")" || { echo "the tray does not hold the picked disc"; rc=1; }
     grep -q $'^myst\t' <<<"$($LAUNCHERX --discs)" || { echo "the picked disc is not on the shelf"; rc=1; }
+    # A machine too busy to answer is not a stopped one: the insert fails
+    # and the bundle keeps what it had (10 s, the monitor's timeout).
+    kill -STOP "$qpid"
+    timeout 30 $LAUNCHERX --floppy "$bundle" insert "$dir/boot.img" >/dev/null 2>&1 && { echo "a busy machine's floppy changed for the next start only"; rc=1; }
+    grep -q '^floppy' "$bundle" && { echo "a failed floppy insert was written to the bundle"; rc=1; }
+    kill -CONT "$qpid"
     kill "$qpid" 2>/dev/null; wait "$qpid" 2>/dev/null
   else
     echo "  (no $QSYS: the running card is not checked)"

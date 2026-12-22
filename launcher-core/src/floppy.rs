@@ -7,16 +7,25 @@
 //! Floppy field), so the machine also starts with it, and on a running
 //! machine swaps the disk now through its monitor. The guest cannot eject
 //! a floppy by itself, so nothing here follows QEMU's events.
+//!
+//! The floppies used last are kept in `floppies.toml` beside the disc
+//! shelf, for every machine, so the next disk of a set is one click away.
 
 use crate::bundle::Machine;
 use crate::control;
-use crate::disc_library;
+use crate::disc_library::{self, DiscLibrary};
+use crate::shelf::{MenuDisc, MENU_RECENT};
 use std::path::{Path, PathBuf};
 
 /// The biggest floppy there is (2.88 MB). The drive writes to its image,
 /// so a file that cannot be one (a disc, a hard disk) is refused rather
 /// than handed to the guest.
 const MAX_IMAGE: u64 = 2_949_120;
+
+/// `floppies.toml`, the floppies used last: the shelf's own format.
+pub fn recent_path() -> PathBuf {
+    disc_library::default_path().with_file_name("floppies.toml")
+}
 
 /// Whether the guest may write to `image`: a file the host cannot write
 /// goes in write-protected, where QEMU would refuse to open it otherwise.
@@ -30,6 +39,8 @@ pub struct FloppyDrive {
     /// The machine has an A: drive (Windows 11's has none).
     present: bool,
     image: Option<PathBuf>,
+    /// The floppies used last, the latest first.
+    recent: Vec<PathBuf>,
     running: bool,
     error: Option<String>,
 }
@@ -51,20 +62,27 @@ impl FloppyDrive {
             image: machine.floppy,
             ..Default::default()
         };
+        match DiscLibrary::load(&recent_path()) {
+            Ok(library) => drive.recent = library.recent().iter().map(|d| d.path.clone()).collect(),
+            Err(e) => eprintln!("[floppy] {}: {e}", recent_path().display()),
+        }
         if drive.present {
-            // A machine that does not answer is a stopped one, or busy:
-            // the bundle's image is then the best answer there is.
-            if let Ok(image) = drive.monitor().and_then(|mut c| c.floppy_medium()) {
-                drive.image = image;
-                drive.running = true;
+            match control::Control::connect_poll(&drive.socket()).and_then(|mut c| c.floppy_medium()) {
+                Ok(image) => {
+                    drive.image = image;
+                    drive.running = true;
+                }
+                // Nobody there is a stopped machine. One that is there
+                // and does not answer is busy: still running, so a change
+                // reaches it or fails, and is never only the bundle's.
+                Err(e) => drive.running = e == control::TIMED_OUT,
             }
         }
         drive
     }
 
-    fn monitor(&self) -> Result<control::Control, String> {
-        let dir = self.bundle_path.parent().ok_or("no machine open")?;
-        control::Control::connect(&control::socket_path(dir))
+    fn socket(&self) -> PathBuf {
+        control::socket_path(self.bundle_path.parent().unwrap_or(Path::new("")))
     }
 
     pub fn present(&self) -> bool {
@@ -83,9 +101,38 @@ impl FloppyDrive {
         self.error.as_deref()
     }
 
-    /// The menu's first row: the image's name, or that there is none.
-    pub fn label(&self) -> String {
-        self.image().map(disc_library::default_label).unwrap_or_else(|| "No floppy in the drive.".into())
+    /// The menu's rows: the floppy in the drive, then the ones used last.
+    pub fn menu(&self) -> Vec<MenuDisc> {
+        let others = self.recent.iter().map(PathBuf::as_path).filter(|p| Some(*p) != self.image());
+        let row = |path: &Path, in_drive| MenuDisc {
+            label: disc_library::default_label(path),
+            path: path.to_path_buf(),
+            in_drive,
+        };
+        self.image().map(|p| row(p, true)).into_iter().chain(others.map(|p| row(p, false))).take(MENU_RECENT).collect()
+    }
+
+    /// Whether Clear Recent Floppies has anything to clear.
+    pub fn has_recent(&self) -> bool {
+        !self.recent.is_empty()
+    }
+
+    /// Clear Recent Floppies: the menu lists only the one in the drive.
+    pub fn clear_recent(&mut self) {
+        self.error = self.save_recent(Vec::new()).err();
+    }
+
+    /// Write the floppies used last, given the latest first.
+    fn save_recent(&mut self, recent: Vec<PathBuf>) -> Result<(), String> {
+        let mut library = DiscLibrary::default();
+        for path in recent.iter().rev() {
+            library.add(path.clone());
+            library.mark_used(path);
+        }
+        let file = recent_path();
+        library.save(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        self.recent = recent;
+        Ok(())
     }
 
     pub fn insert(&mut self, image: &Path) {
@@ -114,8 +161,16 @@ impl FloppyDrive {
         });
         match result {
             Ok(()) => {
-                self.image = image;
-                self.error = None;
+                // The new one, then the one it replaces, then the others.
+                let before = std::mem::replace(&mut self.image, image.clone());
+                let mut recent: Vec<PathBuf> = Vec::new();
+                for path in image.into_iter().chain(before).chain(self.recent.clone()) {
+                    if !recent.contains(&path) {
+                        recent.push(path);
+                    }
+                }
+                recent.truncate(MENU_RECENT);
+                self.error = self.save_recent(recent).err();
             }
             Err(e) => self.error = Some(e),
         }
@@ -128,7 +183,7 @@ impl FloppyDrive {
         if !self.running {
             return Ok(());
         }
-        let mut monitor = self.monitor()?;
+        let mut monitor = control::Control::connect(&self.socket())?;
         match image {
             Some(image) => monitor.insert_floppy(image),
             None => monitor.eject_floppy(),

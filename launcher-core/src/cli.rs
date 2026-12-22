@@ -756,13 +756,15 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
             // `add <disc>` is its Insert Disc Image… / Insert Folder…,
             // which put the disc on the shelf and in the drive;
             // `installer <setup.exe>` its Insert Game Installer…, which
-            // unpacks it and puts the game's disc in the drive.
-            let usage = "usage: --disc-menu <machine.toml> [add <disc> | installer <setup.exe>]";
+            // unpacks it and puts the game's disc in the drive; `clear`
+            // its Clear Recent Discs.
+            let usage = "usage: --disc-menu <machine.toml> [add <disc> | installer <setup.exe> | clear]";
             let path: PathBuf = args.next().expect(usage).into();
             let mut shelf = shelf::Shelf::default();
             shelf.open_for_path(path, &disc_library::default_path());
             match (args.next().as_deref(), args.next()) {
                 (Some("add"), Some(disc)) => shelf.add_and_insert(disc.into()),
+                (Some("clear"), None) => shelf.clear_recent(),
                 #[cfg(feature = "installer")]
                 (Some("installer"), Some(setup)) => shelf.unpack_and_insert(Path::new(&setup)),
                 (None, _) => {}
@@ -780,19 +782,21 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
                 }
             };
             print(shelf.menu_recent());
-            if shelf.menu_is_short() {
+            if shelf.menu_has_more() {
                 println!("All Discs");
                 print(shelf.menu_discs());
             }
         }
         "--floppy" => {
             // Headless equivalent of the player's Floppy menu: whether the
-            // machine runs, and the image in its drive.
-            let usage = "usage: --floppy <machine.toml> [insert <image>|eject]";
+            // machine runs, and the floppies it lists, the one in the
+            // drive checked; `clear` is its Clear Recent Floppies.
+            let usage = "usage: --floppy <machine.toml> [insert <image>|eject|clear]";
             let mut drive = floppy::FloppyDrive::open(args.next().expect(usage).into());
             match (args.next().as_deref(), args.next()) {
                 (Some("insert"), Some(image)) => drive.insert(Path::new(&image)),
                 (Some("eject"), None) => drive.eject(),
+                (Some("clear"), None) => drive.clear_recent(),
                 (None, _) => {}
                 _ => panic!("{usage}"),
             }
@@ -801,8 +805,11 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
                 return Some(1);
             }
             println!("running\t{}", drive.running());
-            let image = drive.image().map(|p| p.display().to_string()).unwrap_or_default();
-            println!("{}\t{}\t{image}", if drive.present() { "drive" } else { "no-drive" }, drive.label());
+            println!("present\t{}", drive.present());
+            for floppy in drive.menu() {
+                let mark = if floppy.in_drive { "checked" } else { "-" };
+                println!("{mark}\t{}\t{}", floppy.label, floppy.path.display());
+            }
         }
         "--snapshots" => {
             // Headless equivalent of the "Snapshots…" window: the same

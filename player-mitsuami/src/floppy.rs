@@ -1,13 +1,13 @@
 //! The machine's floppy drive from the player's Floppy menu (Machine >
-//! Floppy): the image in A:, Eject, and an image picked here. The model
-//! is `launcher_core::floppy`, opened for the bundle the launcher named
+//! Floppy): the image in A:, the ones used last, Eject, and an image
+//! picked here. The model is `launcher_core::floppy`, opened for the bundle the launcher named
 //! (`--machine`). Like the Disc menu (`discs.rs`) it follows the bundle
 //! as the launcher writes it, and asks the monitor on a thread of its own.
 
 use crate::wake::Wake;
 use crate::watch;
 use launcher_core::browse;
-use launcher_core::floppy::FloppyDrive;
+use launcher_core::floppy::{self, FloppyDrive};
 use launcher_core::shelf::Shelf;
 use launcher_core::wizard::FLOPPY_FILTER;
 use mitsuami::prelude::*;
@@ -24,17 +24,17 @@ impl Floppy {
     /// The drive of the machine at `bundle`, followed for as long as the
     /// window is up.
     pub fn open(bundle: PathBuf) -> Floppy {
-        let floppy = Floppy { bundle: signal(bundle.clone()), model: signal(FloppyDrive::default()) };
+        let drive = Floppy { bundle: signal(bundle.clone()), model: signal(FloppyDrive::default()) };
         let changed = Arc::new(Wake::default());
-        let watch = watch::watch(&[bundle], &[], &changed);
+        let watch = watch::watch(&[bundle, floppy::recent_path()], &[], &changed);
         spawn_local(async move {
             let _watch = watch;
             loop {
-                floppy.reload().await;
+                drive.reload().await;
                 changed.next().await;
             }
         });
-        floppy
+        drive
     }
 
     /// The menu changes only when what it shows does.
@@ -85,12 +85,33 @@ impl Floppy {
         let loaded = move || self.model.with(|d| d.image().is_some());
         let menu = Menu::new("Floppy")
             .visible(move || self.model.with(FloppyDrive::present))
-            .item(MenuItem::new(move || self.model.with(FloppyDrive::label)).checked(loaded).enabled(false))
+            .children_with(move || {
+                let rows = self.model.with(FloppyDrive::menu);
+                if rows.is_empty() {
+                    return vec![MenuItem::new("No floppy in the drive.").enabled(false)];
+                }
+                rows.into_iter()
+                    .map(|floppy| {
+                        let (path, in_drive) = (floppy.path, floppy.in_drive);
+                        MenuItem::new(floppy.label).checked(in_drive).on_select(move || {
+                            if !in_drive {
+                                let path = path.clone();
+                                self.change(move |d| d.insert(&path));
+                            }
+                        })
+                    })
+                    .collect()
+            })
             .separator()
-            .item(MenuItem::new("Eject").enabled(loaded).on_select(move || self.change(FloppyDrive::eject)));
+            .item(MenuItem::new("Eject").enabled(loaded).on_select(move || self.change(FloppyDrive::eject)))
+            .item(
+                MenuItem::new("Clear Recent Floppies")
+                    .enabled(move || self.model.with(FloppyDrive::has_recent))
+                    .on_select(move || self.change(FloppyDrive::clear_recent)),
+            );
         if !Shelf::menu_can_pick() {
             return menu;
         }
-        menu.item(MenuItem::new("Insert Floppy Image…").on_select(move || self.pick()))
+        menu.separator().item(MenuItem::new("Insert Floppy Image…").on_select(move || self.pick()))
     }
 }

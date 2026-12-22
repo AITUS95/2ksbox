@@ -276,11 +276,26 @@ impl DiscLibrary {
     }
 
     /// `path` has just gone in a drive. False when it is not on the shelf.
+    /// Always later than every other disc's, whatever the clock says.
     pub fn mark_used(&mut self, path: &Path) -> bool {
         let Some(i) = self.position(path) else { return false };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        self.discs[i].last_used = Some(now.as_millis() as u64);
+        let latest = self.discs.iter().filter_map(|d| d.last_used).max().map_or(0, |t| t + 1);
+        self.discs[i].last_used = Some(latest.max(now.as_millis() as u64));
         true
+    }
+
+    /// The discs that were in a drive, the latest first.
+    pub fn recent(&self) -> Vec<&Disc> {
+        let mut discs: Vec<&Disc> = self.discs.iter().filter(|d| d.last_used.is_some()).collect();
+        discs.sort_by_key(|d| std::cmp::Reverse(d.last_used));
+        discs
+    }
+
+    /// Forget which discs were in a drive; they stay on the shelf. False
+    /// when there was nothing to forget.
+    pub fn clear_recent(&mut self) -> bool {
+        self.discs.iter_mut().fold(false, |any, d| d.last_used.take().is_some() || any)
     }
 
     /// Pull `machine.toml`'s legacy per-machine `discs` lists onto the

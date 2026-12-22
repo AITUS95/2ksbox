@@ -35,8 +35,8 @@ use crate::control;
 use crate::disc_library::{self, Disc, DiscKind, DiscLibrary};
 use std::path::{Path, PathBuf};
 
-/// How many discs the player's Disc menu lists before the rest move to
-/// its All Discs submenu (user, 2026-12-22).
+/// How many discs the player's Disc menu lists beside its All Discs
+/// submenu, and floppies its Floppy menu (user, 2026-12-22).
 pub const MENU_RECENT: usize = 8;
 
 /// What the window needs when it was opened for a particular machine.
@@ -302,6 +302,7 @@ impl Shelf {
     /// the disc in the tray now as well.
     pub fn insert(&mut self, disc: &Path) {
         let label = self.label_for(disc);
+        let before = self.drive().map(Path::to_path_buf);
         if self.running() {
             self.insert_live(disc);
             if self.error.is_some() {
@@ -311,6 +312,11 @@ impl Shelf {
         }
         if self.set_boot(Some(disc.to_path_buf())).is_some() {
             self.status = Some(format!("inserted {label}"));
+            // The disc it replaces may have got there another way (the
+            // wizard, the guest): it is a recent one too.
+            if let Some(before) = before.filter(|b| !self.library.recent().iter().any(|d| d.path == *b)) {
+                self.dirty |= self.library.mark_used(&before);
+            }
             self.dirty |= self.library.mark_used(disc);
         }
     }
@@ -354,24 +360,34 @@ impl Shelf {
         rows
     }
 
-    /// What the Disc menu lists itself: every disc of a short shelf, in its
-    /// order, or the `MENU_RECENT` used last, the latest first and the one
-    /// in the drive before them. Discs never inserted fill the list up in
-    /// the shelf's order. The whole shelf is then in the menu's All Discs
-    /// (`menu_is_short`).
+    /// What the Disc menu lists itself: the disc in the drive, then the
+    /// ones that were in one last, the latest first, `MENU_RECENT` in all.
+    /// The rest of the shelf is in the menu's All Discs (`menu_has_more`).
     pub fn menu_recent(&self) -> Vec<MenuDisc> {
-        let mut rows = self.menu_discs();
-        if rows.len() > MENU_RECENT {
-            let used = |d: &MenuDisc| self.library.position(&d.path).and_then(|i| self.library.discs[i].last_used);
-            rows.sort_by_key(|d| std::cmp::Reverse((d.in_drive, used(d))));
-            rows.truncate(MENU_RECENT);
-        }
+        let (mut rows, others): (Vec<_>, Vec<_>) = self.menu_discs().into_iter().partition(|d| d.in_drive);
+        let recent = self.library.recent();
+        rows.extend(recent.iter().filter_map(|r| others.iter().find(|d| d.path == r.path).cloned()));
+        rows.truncate(MENU_RECENT);
         rows
     }
 
     /// Whether `menu_recent` leaves discs out.
-    pub fn menu_is_short(&self) -> bool {
-        self.menu_discs().len() > MENU_RECENT
+    pub fn menu_has_more(&self) -> bool {
+        self.menu_discs().len() > self.menu_recent().len()
+    }
+
+    /// Whether the Disc menu's Clear Recent Discs has anything to clear.
+    pub fn has_recent(&self) -> bool {
+        !self.library.recent().is_empty()
+    }
+
+    /// Clear Recent Discs: the menu lists only the disc in the drive, and
+    /// the shelf keeps them all.
+    pub fn clear_recent(&mut self) {
+        if self.library.clear_recent() {
+            self.dirty = true;
+            self.status = Some("recent discs cleared".into());
+        }
     }
 
     pub fn insert_row(&mut self, row: usize) {

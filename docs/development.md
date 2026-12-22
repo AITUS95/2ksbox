@@ -567,8 +567,8 @@ The toolkit-free debug verbs (`launcher_core::cli`: `--print-args`,
 `--print-player-args`, `--prepare` (a Windows 11 machine's firmware
 variables, made before a hand-run QEMU starts it), `--new`, `--discs`,
 `--unpack-installer [--plan] <setup.exe>` (the shelf's Game installer…),
-`--disc-menu <machine.toml> [add <disc> | installer <setup.exe>]` (the
-player's Disc menu), `--floppy <machine.toml> [insert <image>|eject]`
+`--disc-menu <machine.toml> [add <disc> | installer <setup.exe> | clear]` (the
+player's Disc menu), `--floppy <machine.toml> [insert <image>|eject|clear]`
 (its Floppy menu),
 `--host-check`, `--paths`, `--diagnose`, `--wizard-edit`, …) answer
 identically from `launcher-mitsuami` and from `launcherx`, a binary

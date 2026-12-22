@@ -42,8 +42,8 @@ fn load(bundle: &Path) -> Shelf {
 }
 
 /// What the menu shows of a shelf.
-fn listed(shelf: &Shelf) -> (Vec<MenuDisc>, Vec<MenuDisc>) {
-    (shelf.menu_recent(), shelf.menu_discs())
+fn listed(shelf: &Shelf) -> (Vec<MenuDisc>, Vec<MenuDisc>, bool) {
+    (shelf.menu_recent(), shelf.menu_discs(), shelf.has_recent())
 }
 
 impl Discs {
@@ -161,20 +161,22 @@ impl Discs {
             .collect()
     }
 
-    /// The discs used last, with the whole shelf in All Discs once it is
-    /// longer than that (`Shelf::menu_recent`).
+    /// The discs used last (`Shelf::menu_recent`), with the whole shelf in
+    /// All Discs when it has others.
     pub fn menu(self) -> Menu {
         let menu = Menu::new("Disc")
             .children_with(move || {
                 let rows = self.model.with(Shelf::menu_recent);
                 if rows.is_empty() {
-                    return vec![MenuItem::new("No discs yet.").enabled(false)];
+                    let any = self.model.with(Shelf::menu_has_more);
+                    let text = if any { "No recent discs." } else { "No discs yet." };
+                    return vec![MenuItem::new(text).enabled(false)];
                 }
                 self.items(rows)
             })
             .submenu(
                 Menu::new("All Discs")
-                    .visible(move || self.model.with(Shelf::menu_is_short))
+                    .visible(move || self.model.with(Shelf::menu_has_more))
                     .children_with(move || self.items(self.model.with(Shelf::menu_discs))),
             )
             .separator()
@@ -182,6 +184,11 @@ impl Discs {
                 MenuItem::new("Eject")
                     .enabled(move || self.model.with(|s| s.drive().is_some()))
                     .on_select(move || self.change(Shelf::eject)),
+            )
+            .item(
+                MenuItem::new("Clear Recent Discs")
+                    .enabled(move || self.model.with(Shelf::has_recent))
+                    .on_select(move || self.change(Shelf::clear_recent)),
             );
         if !Shelf::menu_can_pick() {
             return menu;
