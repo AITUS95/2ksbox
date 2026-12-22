@@ -681,14 +681,14 @@ static void back_alpha(IDirect3D9 *d3d, HWND wnd)
 }
 
 /* A game that ends with its queries alive: full screen in a mode that is
- * not the desktop's, an occlusion query counted, then out with nothing
+ * not the desktop's, 200 occlusion queries counted, then out with nothing
  * released. 0 when the count came, 2 when it never did (a game loops on
  * that for good), 1 for anything else */
 static int query_child(IDirect3D9 *d3d, HWND wnd)
 {
     D3DPRESENT_PARAMETERS pp;
     IDirect3DDevice9 *dev = NULL;
-    IDirect3DQuery9 *q[4];
+    static IDirect3DQuery9 *q[200];         /* more than the 128 the driver had room for */
     DWORD count, t;
     HRESULT hr;
     unsigned i;
@@ -701,7 +701,7 @@ static int query_child(IDirect3D9 *d3d, HWND wnd)
     pp.hDeviceWindow = wnd;
     if (FAILED(IDirect3D9_CreateDevice(d3d, 0, D3DDEVTYPE_HAL, wnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &dev)))
         return 1;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 200; i++) {
         if (FAILED(IDirect3DDevice9_CreateQuery(dev, D3DQUERYTYPE_OCCLUSION, &q[i])))
             return 1;
         IDirect3DQuery9_Issue(q[i], D3DISSUE_BEGIN);

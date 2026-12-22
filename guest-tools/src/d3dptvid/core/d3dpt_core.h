@@ -252,7 +252,7 @@ typedef struct _D3DCTX {
  * starts with one of these (NT's PDEV does), so a pointer to it is a
  * pointer to the layer's, and the doorbell callback finds its way back
  * from the encoder by offset. */
-#define D3D_MAX_QUERIES 128
+#define D3D_MAX_QUERIES (128 * D3D_MAX_CTX)     /* one table for every context (core_dp2.c) */
 #define D3D_RESP_DWORDS 256
 
 typedef struct d3dpt_core {
