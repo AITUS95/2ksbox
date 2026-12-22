@@ -682,6 +682,26 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
   [ "$(head -1 <<<"$o" | cut -f1,2)" = $'checked\tloose' ] && [ "$(grep -c $'^checked\t' <<<"$o")" = 1 ] \
     || { echo "a boot disc off the shelf is not first and checked in the Disc menu: $o"; rc=1; }
   $LAUNCHERX --boot-disc "$bundle" "$dir/zork.iso" >/dev/null
+  # A shelf longer than the menu: the disc in the drive, then the ones
+  # inserted last, eight in all, and the whole shelf under All Discs.
+  cp "$dir/discs.toml" "$dir/discs.kept"
+  for i in 1 2 3 4 5 6 7 8 9; do : >"$dir/game $i.iso"; done
+  $LAUNCHERX --discs add "$dir"/game\ ?.iso >/dev/null
+  $LAUNCHERX --drive "$bundle" insert "$dir/game 9.iso" >/dev/null
+  $LAUNCHERX --drive "$bundle" insert "$dir/game 5.iso" >/dev/null
+  $LAUNCHERX --drive "$bundle" insert "$dir/zork.iso" >/dev/null
+  o="$($LAUNCHERX --disc-menu "$bundle" 2>&1)"
+  [ "$(head -4 <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "checked:zork -:game 5 -:game 9 -:game 1 " ] \
+    || { echo "the Disc menu's latest discs: $o"; rc=1; }
+  [ "$(sed '/^All Discs$/,$d' <<<"$o" | wc -l)" = 8 ] && [ "$(sed '1,/^All Discs$/d' <<<"$o" | wc -l)" = 12 ] \
+    || { echo "the Disc menu is not eight discs and All Discs: $o"; rc=1; }
+  cp "$dir/discs.kept" "$dir/discs.toml"
+  # The floppy (the player's Floppy menu): on a stopped machine the bundle's.
+  truncate -s 1440K "$dir/boot.img" "$dir/disk2.img"; chmod a-w "$dir/disk2.img"; truncate -s 4M "$dir/big.img"
+  o="$($LAUNCHERX --floppy "$bundle" insert "$dir/boot.img" 2>&1)" || { echo "--floppy insert failed: $o"; rc=1; }
+  grep -q $'^drive\tboot\t' <<<"$o" || { echo "the floppy after insert: $o"; rc=1; }
+  $LAUNCHERX --print-args "$bundle" | grep -q "boot.img,if=floppy,index=0,format=raw " || { echo "the machine does not start with the floppy"; rc=1; }
+  o="$($LAUNCHERX --floppy "$bundle" insert "$dir/big.img" 2>&1)" && { echo "a 4 MB file went in the floppy drive"; rc=1; }
   # Running: the card is the tray, read from the monitor. A paused QEMU
   # with the machine's CD drive stands in for the player.
   if [ -x $QSYS ]; then
@@ -689,8 +709,21 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
     mkdir -p "$(dirname "$sock")"; rm -f "$sock"
     $QSYS -machine pc -S -display none -nodefaults \
       -drive "if=none,id=cd0,media=cdrom,file=$dir/zork.iso" -device ide-cd,bus=ide.1,id=ide1-cd0,drive=cd0 \
+      -drive if=floppy,index=0 \
       -qmp "unix:$sock,server=on,wait=off" >"$dir/qemu.log" 2>&1 & qpid=$!
     for i in $(seq 100); do [ -S "$sock" ] && break; sleep 0.05; done
+    # The running floppy drive: empty here whatever the bundle says; a
+    # write-protected image goes in, now and at the next start; Eject.
+    o="$($LAUNCHERX --floppy "$bundle" 2>&1)"
+    [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "running:true drive:No floppy in the drive. " ] || { echo "the running floppy drive: $o"; rc=1; }
+    $LAUNCHERX --floppy "$bundle" insert "$dir/boot.img" >/dev/null 2>&1 || { echo "a live floppy insert failed"; rc=1; }
+    $LAUNCHERX --floppy "$bundle" insert "$dir/disk2.img" >/dev/null 2>&1 || { echo "a live swap to a read-only floppy failed"; rc=1; }
+    o="$($LAUNCHERX --floppy "$bundle" 2>&1)"
+    grep -qx $'drive\tdisk2\t'"$dir/disk2.img" <<<"$o" || { echo "the drive after a live swap: $o"; rc=1; }
+    $LAUNCHERX --print-args "$bundle" | grep -q "disk2.img,if=floppy,index=0,format=raw,readonly=on " || { echo "a live insert did not set the start's floppy"; rc=1; }
+    $LAUNCHERX --floppy "$bundle" eject >/dev/null 2>&1 || { echo "a live floppy eject failed"; rc=1; }
+    grep -q "No floppy in the drive" <<<"$($LAUNCHERX --floppy "$bundle" 2>&1)" || { echo "the floppy is still in after Eject"; rc=1; }
+    $LAUNCHERX --print-args "$bundle" | grep -q "if=floppy" && { echo "the machine still starts with the ejected floppy"; rc=1; }
     o="$($LAUNCHERX --drive "$bundle" 2>&1)"
     grep -qx $'running\ttrue' <<<"$o" || { echo "a running machine reads as stopped: $o"; rc=1; }
     grep -q $'^drive\tdisc\tzork\t' <<<"$o" || { echo "the running card: $o"; rc=1; }

@@ -14,7 +14,7 @@
 //! `LAUNCHER_SHOT` and `LAUNCHER_SCREEN` (its `src/shot.rs`).
 
 use crate::bundle::{self, Family, Machine, Music, Optimization, Sound};
-use crate::{browse, clone_machine, control, disc_library, firstrun, grants, library, machines, player, preview,
+use crate::{browse, clone_machine, control, disc_library, firstrun, floppy, grants, library, machines, player, preview,
     shader_library, shader_profile, shader_source, shelf, snaps, wizard};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -734,6 +734,7 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
                 (None, _) => {}
                 _ => panic!("{usage}"),
             }
+            shelf.flush_reporting();
             if let Err(e) = shelf.last_result() {
                 eprintln!("[drive] {e}");
                 return Some(1);
@@ -772,10 +773,36 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
                 eprintln!("[disc-menu] {e}");
                 return Some(1);
             }
-            for disc in shelf.menu_discs() {
-                let mark = if disc.in_drive { "checked" } else { "-" };
-                println!("{mark}\t{}\t{}", disc.label, disc.path.display());
+            let print = |discs: Vec<shelf::MenuDisc>| {
+                for disc in discs {
+                    let mark = if disc.in_drive { "checked" } else { "-" };
+                    println!("{mark}\t{}\t{}", disc.label, disc.path.display());
+                }
+            };
+            print(shelf.menu_recent());
+            if shelf.menu_is_short() {
+                println!("All Discs");
+                print(shelf.menu_discs());
             }
+        }
+        "--floppy" => {
+            // Headless equivalent of the player's Floppy menu: whether the
+            // machine runs, and the image in its drive.
+            let usage = "usage: --floppy <machine.toml> [insert <image>|eject]";
+            let mut drive = floppy::FloppyDrive::open(args.next().expect(usage).into());
+            match (args.next().as_deref(), args.next()) {
+                (Some("insert"), Some(image)) => drive.insert(Path::new(&image)),
+                (Some("eject"), None) => drive.eject(),
+                (None, _) => {}
+                _ => panic!("{usage}"),
+            }
+            if let Some(e) = drive.error() {
+                eprintln!("[floppy] {e}");
+                return Some(1);
+            }
+            println!("running\t{}", drive.running());
+            let image = drive.image().map(|p| p.display().to_string()).unwrap_or_default();
+            println!("{}\t{}\t{image}", if drive.present() { "drive" } else { "no-drive" }, drive.label());
         }
         "--snapshots" => {
             // Headless equivalent of the "Snapshots…" window: the same

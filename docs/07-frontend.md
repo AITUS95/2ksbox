@@ -548,8 +548,7 @@ The fields, and why each is what it is:
   model for the machine the player runs: the launcher names the bundle
   (`--machine`, `player::machine_args`), and the menu (Machine > Disc
   since 2026-10-20, user; a menu of its own in the bar before) lists
-  `Shelf::menu_discs` (the shelf in its order, the disc in the drive
-  checked, one off the shelf first), with Eject, Insert Disc Image…,
+  the discs, the one in the drive checked, with Eject, Insert Disc Image…,
   Insert Folder as Disc… (`add_and_insert`: on the shelf and in the
   drive at once, the shelf republished to the drive) and Insert Game
   Installer… (below). The Inserts
@@ -571,6 +570,25 @@ The fields, and why each is what it is:
   prints its rows; the `drive` check covers it. The player links
   `launcher-core` without its `download` feature, so no TLS stack
   (ADR-009, ADR-010).
+  A shelf of up to eight discs is listed whole, in its order (a disc in
+  the drive that is off the shelf first, `Shelf::menu_discs`). A longer
+  one shows the eight used last, the drive's first (`Shelf::menu_recent`,
+  2026-12-22, user: thirty rows filled the screen), and the whole shelf
+  in an All Discs submenu. An insert from the launcher or the player
+  writes the time into the disc's `last_used` in `discs.toml`; one the
+  guest makes with `CDSHELF` does not. Discs never inserted fill the
+  eight up in the shelf's order.
+- **The player's Floppy menu** (2026-12-22, user), under Disc: the image
+  in A:, Eject and Insert Floppy Image… (left out in the App Sandbox, as
+  the Disc menu's Inserts are). The model is `launcher_core::floppy`: it
+  writes `floppy` in the bundle, the wizard's field, and on a running
+  machine first swaps the disk through the monitor, so an image QEMU
+  refuses is not what the machine starts with. The drive is QEMU's own
+  `floppy0`, addressed by the qdev path `query-block` gives. A file over
+  2.88 MB is refused, since the guest writes to what is in the drive, and
+  one the host cannot write goes in read-only, on the command line too.
+  Not on Windows 11, whose board has no floppy controller. `launcherx
+  --floppy` drives it; the `drive` check covers it.
 - **A game's installer, unpacked on the host** (2026-11-23, user: GOG's
   installers need a recent Windows, so a 98 / XP / DOS guest cannot run
   them). Add > Game installer… (or an `.exe` dropped on the shelf) reads

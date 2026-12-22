@@ -568,7 +568,8 @@ The toolkit-free debug verbs (`launcher_core::cli`: `--print-args`,
 variables, made before a hand-run QEMU starts it), `--new`, `--discs`,
 `--unpack-installer [--plan] <setup.exe>` (the shelf's Game installer…),
 `--disc-menu <machine.toml> [add <disc> | installer <setup.exe>]` (the
-player's Disc menu),
+player's Disc menu), `--floppy <machine.toml> [insert <image>|eject]`
+(its Floppy menu),
 `--host-check`, `--paths`, `--diagnose`, `--wizard-edit`, …) answer
 identically from `launcher-mitsuami` and from `launcherx`, a binary
 with no toolkit that `scripts/test.sh` and the guest tools drive:

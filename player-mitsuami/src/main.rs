@@ -24,6 +24,7 @@
 //! from this directory, so the root `cargo build` never needs GTK.
 
 mod discs;
+mod floppy;
 mod render;
 mod shaders;
 mod wake;
@@ -305,8 +306,9 @@ fn content(w: Window_) -> impl View {
     // machine
     let machine = with(|p| p.args.machine.clone()).flatten();
     let (discs, tray) = machine.clone().map(discs::Discs::open).unzip();
+    let floppy = machine.clone().map(floppy::Floppy::open);
     let shaders = machine.map(shaders::Shaders::open);
-    set_menu(menus(w, discs, shaders));
+    set_menu(menus(w, discs, floppy, shaders));
     // The wake: everything that follows a publish, on the UI thread.
     let wake = Arc::new(wake::Wake::default());
     {
@@ -462,7 +464,12 @@ fn remember_frame(p: &mut Player, ui: &Ui, frame: Option<WindowFrame>, maximized
 /// The menu bar. The window takes its chords first, and while the
 /// keyboard is grabbed they reach the surface, which answers the same ones
 /// (`chord`).
-fn menus(w: Window_, discs: Option<discs::Discs>, shaders: Option<shaders::Shaders>) -> MenuBar {
+fn menus(
+    w: Window_,
+    discs: Option<discs::Discs>,
+    floppy: Option<floppy::Floppy>,
+    shaders: Option<shaders::Shaders>,
+) -> MenuBar {
     let primary_alt = |c: char| Shortcut::primary(Key::Char(c)).alt();
     // AppKit puts its own Enter Full Screen (Ctrl+Cmd+F) in a menu named
     // View, and mitsuami keeps `w.full` in step with it, so a second item
@@ -537,10 +544,10 @@ fn menus(w: Window_, discs: Option<discs::Discs>, shaders: Option<shaders::Shade
                 .on_select(move || w.locked.set(false)),
         )
         .separator();
-    // Machine > Disc, the machine's drive (user, 2026-10-20); none for a
-    // player run with no machine.
-    if let Some(discs) = discs {
-        machine = machine.submenu(discs.menu()).separator();
+    // Machine > Disc and Floppy, the machine's drives (user, 2026-10-20,
+    // 2026-12-22); none for a player run with no machine.
+    if let (Some(discs), Some(floppy)) = (discs, floppy) {
+        machine = machine.submenu(discs.menu()).submenu(floppy.menu()).separator();
     }
     MenuBar::new()
         .menu(

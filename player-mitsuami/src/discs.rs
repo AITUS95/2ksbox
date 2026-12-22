@@ -21,7 +21,7 @@ use crate::watch;
 use launcher_core::browse;
 use launcher_core::disc_library::{self, DISC_FILTER};
 use launcher_core::installer;
-use launcher_core::shelf::Shelf;
+use launcher_core::shelf::{MenuDisc, Shelf};
 use mitsuami::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,6 +39,11 @@ fn load(bundle: &Path) -> Shelf {
     let mut shelf = Shelf::default();
     shelf.open_for_path(bundle.to_path_buf(), &disc_library::default_path());
     shelf
+}
+
+/// What the menu shows of a shelf.
+fn listed(shelf: &Shelf) -> (Vec<MenuDisc>, Vec<MenuDisc>) {
+    (shelf.menu_recent(), shelf.menu_discs())
 }
 
 impl Discs {
@@ -63,7 +68,7 @@ impl Discs {
     async fn reload(self) {
         let bundle = self.bundle.get_untracked();
         let fresh = spawn_blocking(move || load(&bundle)).await;
-        if fresh.menu_discs() != self.model.with_untracked(Shelf::menu_discs) {
+        if listed(&fresh) != self.model.with_untracked(listed) {
             self.model.set(fresh);
         }
     }
@@ -140,25 +145,38 @@ impl Discs {
         });
     }
 
+    /// A menu item per disc, which puts it in the drive.
+    fn items(self, discs: Vec<MenuDisc>) -> Vec<MenuItem> {
+        discs
+            .into_iter()
+            .map(|disc| {
+                let (path, in_drive) = (disc.path, disc.in_drive);
+                MenuItem::new(disc.label).checked(in_drive).on_select(move || {
+                    if !in_drive {
+                        let path = path.clone();
+                        self.change(move |s| s.insert(&path));
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// The discs used last, with the whole shelf in All Discs once it is
+    /// longer than that (`Shelf::menu_recent`).
     pub fn menu(self) -> Menu {
         let menu = Menu::new("Disc")
             .children_with(move || {
-                let rows = self.model.with(Shelf::menu_discs);
+                let rows = self.model.with(Shelf::menu_recent);
                 if rows.is_empty() {
                     return vec![MenuItem::new("No discs yet.").enabled(false)];
                 }
-                rows.into_iter()
-                    .map(|disc| {
-                        let (path, in_drive) = (disc.path, disc.in_drive);
-                        MenuItem::new(disc.label).checked(in_drive).on_select(move || {
-                            if !in_drive {
-                                let path = path.clone();
-                                self.change(move |s| s.insert(&path));
-                            }
-                        })
-                    })
-                    .collect()
+                self.items(rows)
             })
+            .submenu(
+                Menu::new("All Discs")
+                    .visible(move || self.model.with(Shelf::menu_is_short))
+                    .children_with(move || self.items(self.model.with(Shelf::menu_discs))),
+            )
             .separator()
             .item(
                 MenuItem::new("Eject")

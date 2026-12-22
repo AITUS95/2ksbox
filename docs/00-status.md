@@ -289,6 +289,16 @@ live in its track doc; fixed things leave this list.
   again, and the palms' sprites are read at the new size from the old
   atlas until the device is reset (toggle anti-aliasing, or restart).
 
+- **The player's Disc menu is short, and there is a Floppy menu**
+  (2026-12-22, user). Machine > Disc lists the eight discs used last
+  (`Shelf::menu_recent`, `last_used` in `discs.toml`), the one in the
+  drive first, and the whole shelf in its All Discs submenu. Machine >
+  Floppy (`launcher_core::floppy`) shows the image in A:, Insert Floppy
+  Image… and Eject, live and for the next start; a file the host cannot
+  write goes in write-protected. Checked by `drive`, and in the player's
+  window on Linux with a boot floppy swapped live. The file dialog, and
+  macOS and Windows, not tried.
+
 - **SETUP said "MAPMEM service: NOT running" on an XP that has had 3dfx's
   Voodoo 2 driver** (2026-12-22). That driver's own service, `fxptl`, is
   the same mapper and owns the `MAPMEM` device, also with the card off, so

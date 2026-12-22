@@ -35,6 +35,10 @@ use crate::control;
 use crate::disc_library::{self, Disc, DiscKind, DiscLibrary};
 use std::path::{Path, PathBuf};
 
+/// How many discs the player's Disc menu lists before the rest move to
+/// its All Discs submenu (user, 2026-12-22).
+pub const MENU_RECENT: usize = 8;
+
 /// What the window needs when it was opened for a particular machine.
 struct MachineContext {
     bundle_path: PathBuf,
@@ -307,6 +311,7 @@ impl Shelf {
         }
         if self.set_boot(Some(disc.to_path_buf())).is_some() {
             self.status = Some(format!("inserted {label}"));
+            self.dirty |= self.library.mark_used(disc);
         }
     }
 
@@ -347,6 +352,26 @@ impl Shelf {
             in_drive: drive == Some(d.path.as_path()),
         }));
         rows
+    }
+
+    /// What the Disc menu lists itself: every disc of a short shelf, in its
+    /// order, or the `MENU_RECENT` used last, the latest first and the one
+    /// in the drive before them. Discs never inserted fill the list up in
+    /// the shelf's order. The whole shelf is then in the menu's All Discs
+    /// (`menu_is_short`).
+    pub fn menu_recent(&self) -> Vec<MenuDisc> {
+        let mut rows = self.menu_discs();
+        if rows.len() > MENU_RECENT {
+            let used = |d: &MenuDisc| self.library.position(&d.path).and_then(|i| self.library.discs[i].last_used);
+            rows.sort_by_key(|d| std::cmp::Reverse((d.in_drive, used(d))));
+            rows.truncate(MENU_RECENT);
+        }
+        rows
+    }
+
+    /// Whether `menu_recent` leaves discs out.
+    pub fn menu_is_short(&self) -> bool {
+        self.menu_discs().len() > MENU_RECENT
     }
 
     pub fn insert_row(&mut self, row: usize) {

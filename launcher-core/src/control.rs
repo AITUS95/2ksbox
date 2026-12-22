@@ -387,6 +387,40 @@ impl Control {
         Ok(Some(medium_path(file)))
     }
 
+    /// The floppy drive's qdev path and the image in it. Every era board
+    /// has the drive, with or without a `-drive` (QEMU's `floppy0`); its
+    /// device has no id of ours, so it is addressed by the path QEMU
+    /// reports.
+    fn floppy(&mut self) -> Result<(String, Option<PathBuf>), String> {
+        let devices = self.execute("query-block", Value::Null)?;
+        let devices = devices.as_array().ok_or("query-block: not an array")?;
+        let drive = devices.iter().find(|d| d["device"] == "floppy0");
+        let drive = drive.ok_or("the running machine has no floppy drive")?;
+        let qdev = drive["qdev"].as_str().ok_or("the floppy drive has no device")?.to_string();
+        Ok((qdev, drive["inserted"]["file"].as_str().map(PathBuf::from)))
+    }
+
+    /// The image in A: now, or `None` for an empty drive.
+    pub fn floppy_medium(&mut self) -> Result<Option<PathBuf>, String> {
+        self.floppy().map(|(_, image)| image)
+    }
+
+    /// Put `image` in A:, replacing what is there. `raw`, as on the
+    /// command line: a floppy image has no header to probe.
+    pub fn insert_floppy(&mut self, image: &Path) -> Result<(), String> {
+        let (id, _) = self.floppy()?;
+        let mode = if crate::floppy::writable(image) { "read-write" } else { "read-only" };
+        let args = serde_json::json!({
+            "id": id, "filename": image.display().to_string(), "format": "raw", "force": true, "read-only-mode": mode,
+        });
+        self.execute("blockdev-change-medium", args).map(|_| ())
+    }
+
+    pub fn eject_floppy(&mut self) -> Result<(), String> {
+        let (id, _) = self.floppy()?;
+        self.execute("eject", serde_json::json!({"id": id, "force": true})).map(|_| ())
+    }
+
     /// The block node holding `disk`, and the snapshots already in it.
     /// Snapshot commands address node names, which QEMU generates for a
     /// `-drive` (`#block123`). They are looked up rather than set in

@@ -61,6 +61,12 @@ pub struct Disc {
     /// What to call it in a list. Defaults to the file name.
     pub label: String,
     pub path: PathBuf,
+    /// When it was last put in a machine's drive from the launcher or the
+    /// player (Unix milliseconds), for the player's Disc menu, which lists
+    /// the latest ones. Absent for a disc not inserted
+    /// since this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -264,8 +270,16 @@ impl DiscLibrary {
         if self.position(&path).is_some() {
             return false;
         }
-        self.discs.push(Disc { label: default_label(&path), path });
+        self.discs.push(Disc { label: default_label(&path), path, last_used: None });
         self.sort();
+        true
+    }
+
+    /// `path` has just gone in a drive. False when it is not on the shelf.
+    pub fn mark_used(&mut self, path: &Path) -> bool {
+        let Some(i) = self.position(path) else { return false };
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        self.discs[i].last_used = Some(now.as_millis() as u64);
         true
     }
 
