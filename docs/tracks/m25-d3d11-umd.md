@@ -241,7 +241,7 @@ set installed from the guest-tools disc's `WDDMARM\` with
 |---|---|
 | `HKLM\SOFTWARE\2ksbox` `D3D11Trace` / `D3D9Trace` (REG_MULTI_SZ, executable names) | every DDI call of those processes, with each format and multisample answer once (`D11_TRACE_FEW`); their log cap goes from 400 lines to 400,000. Without it a user-mode driver logs only failures, refusals, `todo`s and the process's OpenAdapter line |
 | `HKLM\SOFTWARE\2ksbox` `D3D11Prof` (REG_MULTI_SZ, executable names) | every 5 s, at a present, two lines of where `d3dpt11.dll`'s time goes in those processes: DDI calls, then calls / microseconds / KiB of RenderCb, uploads, maps, unmaps, GetData and PresentCb (TSC cycles; nested: a GetData's flushes are in its time and in RenderCb's) |
-| `D3DPT_DDI_VBCACHE=0` | turns off the buffer cache (on by default since 2026-11-27): the Direct3D 9 decoder draws from host copies of VRAM vertex / index buffers drawn twice unwritten ("A host copy of VRAM buffers"); a line every 5,000 draws counts hits, misses, copies made and the MiB compared and sampled. `2` compares every draw's whole range, as before 2026-12-23 |
+| `D3DPT_DDI_VBCACHE=0` | turns off the buffer cache (on by default since 2026-11-27): the Direct3D 9 decoder draws from host copies of VRAM vertex / index buffers drawn twice unwritten ("A host copy of VRAM buffers"); a line every 5,000 draws counts hits, misses, copies made and the MiB compared and sampled. `2` compares every draw's whole range, `3` drops a written buffer's copy, both as before 2026-12-23 |
 | `D3DPT_DP2_PROF=1` | the Direct3D 9 decoder's time every 5 s as `key:count:us`: keys 0-255 DP2 commands (200 is `D3DPT_DP2_DRAW8`), 256 + op the records (a DP2 record's time includes its commands) |
 | `HKLM\SOFTWARE\2ksbox` `D3D11Exclude` | processes refused by `d3dpt11.dll` (they fall back to d3d10level9), set by hand; `wddm-install.ps1` removes an earlier install's |
 | `HKLM\SOFTWARE\2ksbox` `D3D11Win7` | processes offered only the Windows 7 interface: an A/B for the 11.1 one |
@@ -2390,3 +2390,27 @@ the samples, can show up to 15 draws late. In the same scene 60 frames/s,
 the game's cap; over the run 1,445 GiB sampled and 102 GiB compared, plus
 1 GiB of buffers written unsignalled. `win98-winetest` and `win98-dx9`,
 which found the unsignalled writes, have not run on it.
+
+**Three more costs of the buffer cache (2026-12-23).** The same game
+still fell to 33 frames/s where play starts (4,000 draws a frame).
+Sampling the vCPU thread again found the executor at half of it:
+
+- *Index buffers.* Their size was rounded down to 4 bytes, so a mesh of
+  an odd number of 16-bit triangles was "past the end" and took the UP
+  path at every draw, its streams interleaved by hand (15 % of the
+  vCPU). The size is now rounded to whole indices (`ib_bytes`).
+- *Written buffers.* A write signal dropped the copy: two UP draws, then
+  a whole new buffer, 100 times a frame. The copy now stays and the next
+  draw of each range compares it whole and writes what changed. A buffer
+  moved in VRAM at the same size (a DISCARD) keeps its copy too. A range
+  that differs at its first look since a signal was signalled, and does
+  not mark the buffer as one written without.
+- *The samples.* A draw's range is 345 KB on average here, so 32 bytes a
+  KiB and a whole compare every 16th draw still read 25 KB a draw. Now
+  16 places of a range, and the whole compare after 16 draws, then 32,
+  64 and every 128. So the first unsignalled write between the samples
+  can show up to 127 draws late (was 15).
+
+Keeping the copies gave 5 %; with fewer samples 33 became 58, and with
+the index buffers 60, the cap, with the guest at 63 % of its vCPU.
+`win98-winetest` and `win98-dx9` have not run on this either.

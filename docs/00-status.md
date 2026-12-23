@@ -338,16 +338,31 @@ live in its track doc; fixed things leave this list.
   driver sends a short stream and the host still drops it. Confirmed
   by the user (2026-12-23).
   Open: "New Game" sometimes goes to the end credits instead of the
-  opening titles (the red hands). It is random: from identical copies of
-  the disk, with the same keys at the same moment, 1 of 4; 7 of 19 over
-  all the runs that did not open Options. Not the save, the time spent
-  in the menu, the disc in the drive or the number of processors. The
-  4 good runs through Options are no proof of a way round. Twice the
-  game hung on a black screen before its menu, its main thread waiting
-  for a job of another thread. "Resume game" on the user's save (made
-  while the credits were showing up) stays black at $0, both times
-  tried. The cause is not known: a race in the game or its copy
-  protection, which this project does not work around.
+  opening titles (the red hands), at random: 7 of 19 runs, then more, all
+  with the keyboard alone, so not the mouse either. Not the save, the
+  time spent in the menu, the disc in the drive or the number of
+  processors. "Resume game" always ends on a black screen with the HUD
+  at $0, a save made after a good start included: the game reads 110 MB
+  in 4 s with no error, then nothing more, at 60 frames/s. Not `sptd.sys`,
+  the number of processors or the USB pad. The cause is not known: a
+  fault of the game or its copy protection, which this project does not
+  work around.
+
+- **The Godfather II on XP: the drops that were left** (2026-12-23,
+  user; track M25's log). Three costs in the executor's buffer cache: an
+  index buffer whose size is no multiple of 4 (an odd number of 16-bit
+  triangles) never drew from its copy, one draw in ten; a written
+  buffer's copy was dropped and made again whole, not updated; and the
+  sampled compare still read 25 KB a draw. The terrace where play starts:
+  33 to 60 frames/s; the opening film 59 at least (was 33); the Don's Map
+  scrolls every frame. New executor alone, no SETUP. New cases in
+  `d3dpt-dp2`. The big hall the user named was not reached; not run on
+  Win98; not confirmed by the user yet.
+
+- **XP restarts with a blue flash under Emulation** (2026-12-23, user).
+  STOP 0x7E in `sptd.sys` (DAEMON Tools' disc driver), at every start
+  under TCG, not under KVM. With its service disabled the same disk
+  starts. Not ours to fix; in the manual's Troubleshooting.
 
 - **The player's Disc menu scrolls, and there is a Floppy menu**
   (2026-12-22, user). Machine > Disc lists the disc in the drive, the
