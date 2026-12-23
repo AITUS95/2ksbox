@@ -335,8 +335,8 @@ live in its track doc; fixed things leave this list.
   game's cap, with a new executor alone; 42 to 60 from there into play. New cases in `guest-blits` (by
   hand on an XP copy; it fails on the old driver) and `d3dpt-dp2`. Not
   run on Win98, which shares the driver's half; the Windows 7 / 11
-  driver sends a short stream and the host still drops it. Not
-  confirmed by the user yet.
+  driver sends a short stream and the host still drops it. Confirmed
+  by the user (2026-12-23).
   Open: "New Game" sometimes goes to the end credits instead of the
   opening titles (the red hands). It is random: from identical copies of
   the disk, with the same keys at the same moment, 1 of 4; 7 of 19 over
