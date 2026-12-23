@@ -178,8 +178,10 @@ struct VramSurf {
     uint32_t cache_clean = 0;               /* draws since the last write */
     uint32_t cache_off = 0, cache_size = 0; /* the VRAM range the copies were made from */
     std::vector<uint8_t> cache_shadow;      /* what the host copy holds, compared with VRAM (cache_fresh) */
+    bool cache_written = false;             /* the copy has outlived a signalled write */
     bool cache_wild = false;                /* it changed once with no write signal: compared whole at every draw */
-    std::unordered_map<uint64_t, uint32_t> cache_same;  /* (offset << 32 | bytes): draws that found the range unchanged since the copy was made */
+    struct CacheRange { uint32_t draws = 0, next = 0, wait = 0; };   /* draws that found it unchanged; the one that compares it whole next */
+    std::unordered_map<uint64_t, CacheRange> cache_same;            /* by offset << 32 | bytes */
     void release() {
         if (vbc) vbc->Release();
         if (ibc) ibc->Release();
@@ -470,8 +472,9 @@ struct Ddi {
      * commands go now. D3DPT_DDI_FLUSH_DRAWS=n sets it, 0 turns it off. */
     uint32_t flush_draws = 16, hint_draws = 0;
     bool vbcache = true;                    /* D3DPT_DDI_VBCACHE=0 turns it off */
+    bool vbc_drop = false;                  /* D3DPT_DDI_VBCACHE=3: a written buffer's copy is dropped (the A/B) */
     bool vbc_whole = false;                 /* D3DPT_DDI_VBCACHE=2: every draw compares its whole range (the A/B) */
-    uint64_t vbc_hits = 0, vbc_misses = 0, vbc_fills = 0, vbc_refreshes = 0;
+    uint64_t vbc_hits = 0, vbc_misses = 0, vbc_fills = 0, vbc_refreshes = 0, vbc_told = 0;
     uint64_t vbc_compared = 0, vbc_sampled = 0, vbc_wild = 0;   /* bytes compared whole, bytes only sampled, bytes compared of wild buffers */
     uint32_t vbc_seen = 0;
     /* D3DPT_DDI_FLUSH_AB=n: flush_draws and n by turns, one rate line
@@ -534,7 +537,7 @@ static Ddi &ddi(Exec &x) {
     if (!x.ddi) {
         x.ddi = new Ddi;
         if (const char *e = env("D3DPT_DDI_FLUSH_DRAWS")) x.ddi->flush_draws = (uint32_t)atoi(e);
-        if (const char *e = env("D3DPT_DDI_VBCACHE")) { x.ddi->vbcache = atoi(e) != 0; x.ddi->vbc_whole = atoi(e) == 2; }
+        if (const char *e = env("D3DPT_DDI_VBCACHE")) { x.ddi->vbcache = atoi(e) != 0; x.ddi->vbc_whole = atoi(e) == 2; x.ddi->vbc_drop = atoi(e) == 3; }
         if (const char *e = env("D3DPT_DDI_FLUSH_AB")) { x.ddi->flush_ab = true; x.ddi->flush_alt = (uint32_t)atoi(e); }
     }
     return *x.ddi;
@@ -2009,20 +2012,31 @@ struct Dp2 {
     /* the driver's self-contained DX8 draw: vertices and 16-bit indices
      * inline, or (v9) in VRAM buffers it names by handle and offset; (v10)
      * under a vertex shader, the other streams it had bound after them */
-    /* a buffer's host copy (D3DPT_DDI_VBCACHE): none while it is written
-     * (dirty: dropped, counted again from 0), made at its second clean
-     * draw from what VRAM holds then. A buffer written between draws (a
-     * dynamic one) never gets one and keeps the UP path */
+    /* a buffer's host copy (D3DPT_DDI_VBCACHE): made at its second draw
+     * with no write in between, from what VRAM holds then, and kept while
+     * the buffer has its size. A write (dirty) only makes every range
+     * unknown again: the next draw of one compares it whole and puts what
+     * changed into the copy (cache_fresh). Dropping the copy instead cost
+     * two UP draws and a whole new buffer for each write (The Godfather II
+     * writes 100 of its buffers a frame) */
     bool cache_ok(VramSurf &s) {
         /* a buffer moved or resized in VRAM (a DISCARD lock's rename, a
          * new registration) is a write too */
         if ((s.vbc || s.ibc) && (s.cache_off != s.d.offset || s.cache_size != s.d.width)) s.dirty = true;
+        if (s.dirty && (s.vbc || s.ibc) && s.cache_size == s.d.width && !d.vbc_drop) {
+            s.dirty = false;
+            s.cache_off = s.d.offset;
+            s.cache_same.clear();
+            s.cache_written = true;
+            return true;
+        }
         if (s.dirty) {
             if (s.vbc) { s.vbc->Release(); s.vbc = nullptr; }
             if (s.ibc) { s.ibc->Release(); s.ibc = nullptr; s.ibc_fmt = D3DFMT_UNKNOWN; }
             s.dirty = false;
             s.cache_clean = 0;
             s.cache_same.clear();
+            s.cache_written = false;
             return false;
         }
         return ++s.cache_clean >= 2;
@@ -2041,18 +2055,23 @@ struct Dp2 {
         d.vbc_fills++;
         return s.vbc;
     }
+    /* the whole indices of `isz` bytes an index buffer holds. Rounding to 4
+     * bytes whatever their size left out the last one of an odd number of
+     * 16-bit triangles, and those meshes never drew from a copy */
+    static uint32_t ib_bytes(const VramSurf &s, uint32_t isz) { return s.d.width - s.d.width % isz; }
     IDirect3DIndexBuffer9 *cached_ib(VramSurf &s, D3DFORMAT fmt) {
+        const uint32_t bytes = ib_bytes(s, fmt == D3DFMT_INDEX32 ? 4 : 2);
         if (!cache_ok(s)) return nullptr;
         if (s.ibc && s.ibc_fmt == fmt) return s.ibc;
         if (s.ibc) { s.ibc->Release(); s.ibc = nullptr; }
         void *m = nullptr;
-        if (FAILED(x.dev->CreateIndexBuffer(s.d.width & ~3u, D3DUSAGE_WRITEONLY, fmt, D3DPOOL_DEFAULT, &s.ibc, nullptr)) || !s.ibc) return nullptr;
+        if (FAILED(x.dev->CreateIndexBuffer(bytes, D3DUSAGE_WRITEONLY, fmt, D3DPOOL_DEFAULT, &s.ibc, nullptr)) || !s.ibc) return nullptr;
         if (FAILED(s.ibc->Lock(0, 0, &m, 0)) || !m) { s.ibc->Release(); s.ibc = nullptr; return nullptr; }
-        memcpy(m, x.vram + s.d.offset, s.d.width & ~3u);
+        memcpy(m, x.vram + s.d.offset, bytes);
         s.ibc->Unlock();
         s.cache_off = s.d.offset;
         s.cache_size = s.d.width;
-        s.cache_shadow.assign(x.vram + s.d.offset, x.vram + s.d.offset + (s.d.width & ~3u));
+        s.cache_shadow.assign(x.vram + s.d.offset, x.vram + s.d.offset + bytes);
         s.ibc_fmt = fmt;
         d.vbc_fills++;
         return s.ibc;
@@ -2064,14 +2083,16 @@ struct Dp2 {
      * copy's shadow and written into the copy where it differs.
      * Comparing every draw's whole range was 63 % of the vCPU in The
      * Godfather II (3,000 draws a frame, nearly all of buffers written
-     * once), so a range found unchanged CACHE_SURE times since its copy was
-     * made is only sampled, and compared whole every CACHE_WHOLE-th draw. A
+     * once, a draw's range 345 KB on average), so a range found unchanged
+     * CACHE_SURE times is only sampled, in CACHE_PROBES places, and compared
+     * whole 16 draws later, then 32, 64 and every CACHE_RARE. A
      * buffer that ever changes with no signal is compared whole from then
      * on: the sampling is only for buffers whose signals have told
      * everything so far */
-    enum { CACHE_SURE = 4, CACHE_WHOLE = 16, CACHE_STEP = 1024, CACHE_PROBE = 32 };
+    enum { CACHE_SURE = 4, CACHE_SOON = 16, CACHE_RARE = 128, CACHE_STEP = 1024, CACHE_PROBE = 32, CACHE_PROBES = 16 };
     static bool cache_probe(const uint8_t *v, const uint8_t *sh, size_t len) {
-        for (size_t i = 0; i + CACHE_PROBE <= len; i += CACHE_STEP)
+        size_t step = len / CACHE_PROBES > CACHE_STEP ? len / CACHE_PROBES & ~(size_t)63 : (size_t)CACHE_STEP;
+        for (size_t i = 0; i + CACHE_PROBE <= len; i += step)
             if (memcmp(v + i, sh + i, CACHE_PROBE)) return false;
         return !memcmp(v + len - CACHE_PROBE, sh + len - CACHE_PROBE, CACHE_PROBE);
     }
@@ -2080,19 +2101,25 @@ struct Dp2 {
         if (off + len > s.cache_shadow.size()) return false;
         const uint8_t *v = x.vram + s.d.offset + off;
         uint8_t *sh = s.cache_shadow.data() + off;
-        uint32_t *same = nullptr;
-        if (!s.cache_wild && !d.vbc_whole && len > CACHE_STEP) {
+        bool told = false;      /* a write was signalled since this range was last looked at */
+        if (!s.cache_wild && !d.vbc_whole) {
             if (s.cache_same.size() > 4096) s.cache_same.clear();
-            same = &s.cache_same[off << 32 | len];
-            if (++*same > CACHE_SURE && *same % CACHE_WHOLE && cache_probe(v, sh, (size_t)len)) {
-                d.vbc_sampled += len;
-                return true;
+            VramSurf::CacheRange &r = s.cache_same[off << 32 | len];
+            told = ++r.draws == 1 && s.cache_written;
+            if (len > CACHE_STEP && r.draws > CACHE_SURE) {
+                if (!r.wait) r.next = r.draws + (r.wait = CACHE_SOON);
+                if (r.draws < r.next && cache_probe(v, sh, (size_t)len)) {
+                    d.vbc_sampled += len;
+                    return true;
+                }
+                if (r.wait < CACHE_RARE) r.wait *= 2;
+                r.next = r.draws + r.wait;
             }
         }
         (s.cache_wild ? d.vbc_wild : d.vbc_compared) += len;
         if (!memcmp(v, sh, (size_t)len)) return true;
-        s.cache_wild = true;
-        s.cache_same.clear();
+        if (told) d.vbc_told++;
+        else if (!s.cache_wild) { s.cache_wild = true; s.cache_same.clear(); }
         void *m = nullptr;
         HRESULT hr = index ? s.ibc->Lock((UINT)off, (UINT)len, &m, 0) : s.vbc->Lock((UINT)off, (UINT)len, &m, 0);
         if (FAILED(hr) || !m) return false;
@@ -2109,7 +2136,7 @@ struct Dp2 {
         VramSurf *vs = surf_named(x, vh), *is = surf_named(x, ih);
         uint64_t base = (uint64_t)h.min_index * h.stride;
         if (!vs || !is || vs == is || !(vs->d.caps & D3DPT_VS_BUFFER) || !(is->d.caps & D3DPT_VS_BUFFER) || voff < base ||
-            ((voff - base) & 3) || (ioff % isz) || (uint64_t)ioff + (uint64_t)h.nindices * isz > (is->d.width & ~3u))
+            ((voff - base) & 3) || (ioff % isz) || (uint64_t)ioff + (uint64_t)h.nindices * isz > ib_bytes(*is, isz))
             return false;
         IDirect3DVertexBuffer9 *vb = cached_vb(*vs);
         IDirect3DIndexBuffer9 *ib = cached_ib(*is, isz == 4 ? D3DFMT_INDEX32 : D3DFMT_INDEX16);
@@ -2275,9 +2302,9 @@ struct Dp2 {
             x.log("ddi: buffer cache: %llu draws from host copies, %llu through UP, %llu copies made", (unsigned long long)d.vbc_hits,
                   (unsigned long long)d.vbc_misses, (unsigned long long)d.vbc_fills);
         if (d.vbcache && ++d.vbc_seen % 5000 == 0)
-            x.log("ddi: buffer cache: draw flags 0x%x indices %u streams %u instances %u interleaved %d shader %d; %llu hits %llu misses %llu fills %llu refreshes; MiB compared %llu, of buffers written unsignalled %llu, sampled %llu",
+            x.log("ddi: buffer cache: draw flags 0x%x indices %u streams %u instances %u interleaved %d shader %d; %llu hits %llu misses %llu fills %llu refreshes (%llu signalled); MiB compared %llu, of buffers written unsignalled %llu, sampled %llu",
                   h.flags, h.nindices, next, inst, ilv != nullptr, shader, (unsigned long long)d.vbc_hits,
-                  (unsigned long long)d.vbc_misses, (unsigned long long)d.vbc_fills, (unsigned long long)d.vbc_refreshes,
+                  (unsigned long long)d.vbc_misses, (unsigned long long)d.vbc_fills, (unsigned long long)d.vbc_refreshes, (unsigned long long)d.vbc_told,
                   (unsigned long long)(d.vbc_compared >> 20), (unsigned long long)(d.vbc_wild >> 20), (unsigned long long)(d.vbc_sampled >> 20));
         if (d.vbcache && h.nindices && ext_vb && ext_ib) {
             /* every stream from its buffer's host copy (cached_vb), at the
@@ -2327,7 +2354,7 @@ struct Dp2 {
             uint32_t ih = u32(q + sizeof h + vb), ioff = u32(q + sizeof h + vb + 4);
             VramSurf *is = ok ? surf_named(x, ih) : nullptr;
             IDirect3DIndexBuffer9 *ibuf = nullptr;
-            if (is && (is->d.caps & D3DPT_VS_BUFFER) && !(ioff % isz) && (uint64_t)ioff + (uint64_t)h.nindices * isz <= (is->d.width & ~3u))
+            if (is && (is->d.caps & D3DPT_VS_BUFFER) && !(ioff % isz) && (uint64_t)ioff + (uint64_t)h.nindices * isz <= ib_bytes(*is, isz))
                 ibuf = cached_ib(*is, isz == 4 ? D3DFMT_INDEX32 : D3DFMT_INDEX16);
             if (ibuf && !cache_fresh(*is, ioff, (uint64_t)h.nindices * isz, true)) ibuf = nullptr;
             if (ok && ibuf) {

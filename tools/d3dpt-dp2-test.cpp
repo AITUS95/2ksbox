@@ -485,7 +485,7 @@ int main(int argc, char **argv) {
               "DRAW8 after the guest rewrote the VRAM buffer: the quad moved (0x%06x at the old place, 0x%06x at the new)", px(104, 84), px(404, 84));
         /* a buffer drawn from many times is only sampled for writes nobody
          * signalled (the executor's cache_fresh): a signalled write is seen
-         * at once, an unsignalled one between the samples within 16 draws,
+         * at once, an unsignalled one between the samples within 128 draws,
          * and the buffer is never sampled again. 96 vertices, the third
          * quad of them drawn (bytes 384 to 576, no sample there) */
         {
@@ -518,12 +518,43 @@ int main(int argc, char **argv) {
             CHECK(still == 40 && now == 2, "a buffer drawn 40 times, then a signalled write: %d right, the next draw at place %d (want 2)", still, now);
             for (int i = 0; i < 40; i++) draw();
             move(-300.0f);
-            while (late < 40 && draw() != 1) late++;
-            CHECK(late < 16, "an unsignalled write between the samples: seen after %d draws (want under 16)", late);
+            while (late < 200 && draw() != 1) late++;
+            CHECK(late < 128, "an unsignalled write between the samples: seen after %d draws (want under 128)", late);
             for (int i = 0; i < 40; i++) draw();
             move(300.0f);
             now = draw();
             CHECK(now == 2, "the same buffer written unsignalled again: seen at once (place %d, want 2)", now);
+            /* moved in VRAM (a DISCARD lock's rename) with other bytes there,
+             * and back: the copy that outlives it must hold the new ones */
+            const uint32_t to = 0x5A0000;
+            memcpy(vram + to, vram + VB_OFF, VB_SIZE);
+            for (int i = 12; i < 18; i++) ((tlv *)(vram + to + 512))[i].x -= 300.0f;
+            vram_surface(&enc, H_VB, to, VB_SIZE, 1, VB_SIZE, 0, D3DPT_VS_BUFFER);
+            int there = draw();
+            vram_surface(&enc, H_VB, VB_OFF, VB_SIZE, 1, VB_SIZE, 0, D3DPT_VS_BUFFER);
+            now = draw();
+            CHECK(there == 1 && now == 2, "the buffer moved in VRAM and back: places %d, %d (want 1, 2)", there, now);
+        }
+        /* an index buffer of an odd number of 16-bit triangles (its size is
+         * no multiple of 4), drawn until it draws from the host's copy: the
+         * last triangle is there, and the copy is really used */
+        {
+            const uint32_t H_ODD = 4343, OFF = 0x5B0000;
+            const uint16_t three[9] = { 0, 1, 2, 0, 1, 2, 3, 4, 5 };
+            memcpy(vram + OFF, three, sizeof three);
+            for (size_t i = 0; i < 6; i++) ((tlv *)(vram + VB_OFF + 64))[i] = quad[i];
+            vram_surface(&enc, H_ODD, OFF, sizeof three, 1, sizeof three, 0, D3DPT_VS_BUFFER);
+            { d3dpt_u32x3 *dr = (d3dpt_u32x3 *)d3dpt_enc_cmd(&enc, D3DPT_OP_VRAM_DIRTY_RANGE, sizeof *dr, 0); *dr = { H_VB, 64, (uint32_t)(6 * sizeof(tlv)), 0 }; }
+            int right = 0;
+            for (int i = 0; i < 6; i++) {
+                Dp2Buf o8;
+                o8.clear(D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, CLEAR_COLOR, 1.0f);
+                o8.draw8x(4, 3, FVF_TLVERTEX, quad, H_VB, 64, std::vector<uint16_t>(three, three + 9), H_ODD, 0, 0);
+                hr = send_dp2(&enc, o8, vtx);
+                hr |= readback(&enc, H_RT);
+                right += hr == 0 && near_(px(104, 84), 0x404040, 2) && near_(px(124, 84), 0x404040, 2);
+            }
+            CHECK(right == 6, "an index buffer of 9 indices, 6 draws: %d right (want 6)", right);
         }
         /* hostile: a range beyond the buffer, an unknown buffer, a texture
          * named as a buffer, a flag the host does not know. The first three

@@ -58,6 +58,15 @@ it look for the adapter again:
 When Windows starts again, it finds the adapter and sets up the 2ksbox
 driver by itself.
 
+## Windows XP restarts with a blue flash under Emulation
+
+A machine that starts fine under virtualization but restarts, again and
+again, once **Acceleration** is **Emulation** may have `sptd.sys`, a
+driver that disc-emulation programs such as DAEMON Tools install. It
+crashes Windows under emulation. Put **Acceleration** back, start
+Windows, uninstall SPTD with its own installer and restart. The machine's
+Disc menu does the same job without it.
+
 ## A game
 
 - **It seems frozen.** It's usually a message box hidden behind the
