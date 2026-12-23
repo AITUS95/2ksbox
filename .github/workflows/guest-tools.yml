@@ -1,0 +1,192 @@
+# Builds the discs a machine's Windows needs, each checked for what it has
+# (docs/development.md "The guest discs on GitHub"):
+#
+#   guest-tools-3dfx-<rev>.iso      DOS, Windows 98/Me, 2000/XP, 7, and the
+#                                   experimental display driver of 11
+#   2ksbox-drivers-{x64,arm64}.iso  Windows 11's drivers disc
+#
+# Manual only, like CI. The discs are the run's artifacts, kept 30 days:
+# guest files for a 2ksbox built from source, no release and no 2ksbox
+# binary (ADR-028).
+name: guest tools
+
+on:
+  workflow_dispatch:
+    inputs:
+      ewdk_license:
+        description: >-
+          Windows 7 / 11 display driver: I accept Microsoft's Enterprise WDK license
+          (learn.microsoft.com/legal/windows/hardware/enterprise-wdk-license-2019)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guest-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The WDDM driver's asset (scripts/windows-drivers.sh): the jobs and the
+  # cache hand it over here, and `fetch` takes it from here
+  WINDOWS_DRIVERS_FROM: prebuilt
+
+jobs:
+  # The Windows 7 / 11 driver builds only on Windows, with a 13 GB kit. Is
+  # there one for these sources already, published or from an earlier run?
+  driver:
+    name: look for the Windows 7 / 11 driver
+    runs-on: ubuntu-24.04
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      state: ${{ steps.state.outputs.state }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: key
+        run: echo "key=$(scripts/windows-drivers.sh key wddm)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: prebuilt
+          key: wddm-${{ steps.key.outputs.key }}
+          enableCrossOsArchive: true
+      - id: state
+        run: |
+          state=missing
+          if scripts/windows-drivers.sh fetch wddm; then
+            scripts/windows-drivers.sh pack prebuilt wddm
+            state=ready
+          fi
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+      - if: steps.state.outputs.state == 'ready'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wddm-driver
+          path: prebuilt/
+          if-no-files-found: error
+
+  driver-build:
+    name: build the Windows 7 / 11 driver
+    needs: driver
+    if: needs.driver.outputs.state == 'missing' && inputs.ewdk_license
+    # Visual Studio 2022 with the ARM64EC tools and the Windows Driver Kit
+    # component; later images have Visual Studio 2026, which
+    # scripts/nuget-wdk.sh's WDK does not know
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit # rustup's cargo, which build-windows.sh looks for
+          update: true
+          # what build-windows.sh refuses to start without
+          install: >-
+            git rsync diffutils mingw-w64-x86_64-gcc mingw-w64-x86_64-clang
+            mingw-w64-x86_64-lld mingw-w64-x86_64-ninja mingw-w64-x86_64-meson
+            mingw-w64-x86_64-pkgconf mingw-w64-x86_64-glslang
+      - name: Enterprise WDK 10.0.19041 (13 GB)
+        shell: pwsh
+        env:
+          # the link behind "Accept license terms" for Windows 10 2004
+          URL: https://go.microsoft.com/fwlink/p/?linkid=2128902
+          SIZE: 13180262400
+        run: |
+          $drive = Get-PSDrive -PSProvider FileSystem | Sort-Object Free -Descending | Select-Object -First 1
+          $drive | Format-Table Name, Free
+          $iso = "$($drive.Name):\ewdk.iso"
+          curl.exe -fL --retry 5 --retry-all-errors -sS -o $iso $env:URL
+          if ($LASTEXITCODE) { throw "the Enterprise WDK did not download" }
+          $got = (Get-Item $iso).Length
+          if ($got -ne $env:SIZE) { throw "the Enterprise WDK is $got bytes, not $env:SIZE" }
+          (Get-FileHash $iso -Algorithm SHA256).Hash
+          "EWDK_ISO=$iso" >> $env:GITHUB_ENV
+      - name: build
+        shell: msys2 {0}
+        run: scripts/build-windows.sh wddm
+      - name: pack
+        shell: msys2 {0}
+        run: scripts/windows-drivers.sh pack prebuilt wddm
+      - uses: actions/cache/save@v6
+        with:
+          path: prebuilt
+          key: wddm-${{ needs.driver.outputs.key }}
+          enableCrossOsArchive: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wddm-driver
+          path: prebuilt/
+          if-no-files-found: error
+
+  guest-tools:
+    name: guest tools disc
+    needs: [driver, driver-build]
+    # without the driver too (skipped: license not accepted), never after a
+    # failed build of it
+    if: ${{ !cancelled() && needs.driver.result == 'success' && needs.driver-build.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    env:
+      WITH_DRIVER: ${{ needs.driver.outputs.state == 'ready' || needs.driver-build.result == 'success' }}
+      # Open Watcom v2, for the Windows 98 driver
+      WATCOM_URL: https://github.com/open-watcom/open-watcom-v2/releases/download/2026-12-05-Build/ow-snapshot.tar.xz
+      WATCOM_SHA256: 04dad87fb4193e697cdfb6ad3a32c92c8ea58ae1e4aa2dddddfedd52b25753d5
+    steps:
+      - uses: actions/checkout@v7
+      - run: git submodule update --init --depth 1 third_party/qemu-3dfx
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686 mingw-w64-tools nasm xorriso xxd
+      - name: Open Watcom
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/ow.tar.xz" "$WATCOM_URL"
+          echo "$WATCOM_SHA256  $RUNNER_TEMP/ow.tar.xz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/watcom"
+          tar -xJf "$RUNNER_TEMP/ow.tar.xz" -C "$RUNNER_TEMP/watcom"
+          echo "WATCOM=$RUNNER_TEMP/watcom" >> "$GITHUB_ENV"
+      - if: env.WITH_DRIVER == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: wddm-driver
+          path: prebuilt
+      - if: env.WITH_DRIVER == 'true'
+        run: scripts/windows-drivers.sh fetch wddm
+      - run: guest-tools/build-wrappers.sh
+      - name: what is on the disc
+        run: |
+          want="dos 9x xp"
+          [ "$WITH_DRIVER" != true ] || want="$want 7 11 11arm"
+          rc=0
+          { echo "### Guest tools disc"; echo
+            guest-tools/check-iso.sh guest-tools/out/guest-tools-3dfx-*.iso $want
+          } > table.md || rc=1
+          if [ "$WITH_DRIVER" != true ]; then
+            { echo; echo "No Windows 7 / 11 display driver exists for these sources yet. Run the workflow again with the Enterprise WDK license box ticked to build it; later runs then reuse it."; } >> table.md
+          fi
+          tee -a "$GITHUB_STEP_SUMMARY" < table.md
+          exit $rc
+      - uses: actions/upload-artifact@v7
+        with:
+          path: guest-tools/out/guest-tools-3dfx-*.iso
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
+
+  windows-11:
+    name: Windows 11 drivers disc (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 xorriso
+      - run: rustup target add x86_64-pc-windows-gnu
+      # both must be on the disc; the script only notes a missing viogpudo
+      - run: scripts/windows-drivers.sh fetch viogpudo
+      - run: scripts/build-virtio-win.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/virtio-win/2ksbox-drivers-${{ matrix.arch }}.iso
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
