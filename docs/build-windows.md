@@ -848,6 +848,7 @@ or that Rust target builds its own; `build-wrappers.sh` and
 scripts/windows-drivers.sh publish          # the PC: build what is stale, upload all four
 scripts/windows-drivers.sh fetch wddm       # elsewhere (build.sh's guest stage fetches wddm, viogpudo)
 scripts/windows-drivers.sh key viogpudo     # one driver's source hash
+scripts/windows-drivers.sh pack <dir> wddm  # the asset of a build already here, for WINDOWS_DRIVERS_FROM
 ```
 
 `scripts\win.ps1 drivers` is `publish` from PowerShell. Each build is
@@ -891,7 +892,9 @@ key wddm`); the `wddm` stage writes it to `build/wddm/.key`, and
 `guest` stage on Linux or a Mac fetches first, so the ISO's stamp sees
 the driver. Nothing published for the hash means an ISO with no `WDDM\`
 and a note, so **after a commit that changes the driver's sources,
-publish from the PC** or the other hosts' ISOs lose it. On the PC with
+publish from the PC** or the other hosts' ISOs lose it. Without the PC,
+GitHub's Windows machine can build it (`docs/development.md` "The guest
+discs on GitHub"). On the PC with
 no EWDK mounted, the `wddm` stage fetches too.
 
 **The kit: the Enterprise WDK for Windows 10, version 2004**

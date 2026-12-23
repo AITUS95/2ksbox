@@ -36,6 +36,11 @@
 #                                                 upload it (the PC; gh,
 #                                                 logged in; all by default,
 #                                                 `scripts\win.ps1 drivers`)
+#   scripts/windows-drivers.sh pack <dir> <driver>...
+#                                                 the same file, of a build
+#                                                 already here, into <dir>
+#                                                 (guest-tools.yml), where
+#                                                 WINDOWS_DRIVERS_FROM reads it
 #
 # fetch exits 0 when every driver asked for is there for this checkout,
 # 1 (with the reason) when one is not: nothing published for these
@@ -194,6 +199,20 @@ fetch_one() {
   echo "    fetched $NAME for these sources ($k) into $OUT"
 }
 
+# The asset, of a build made from these sources, into <dir>.
+pack_one() {
+  local d=$1 dir=$2 k tmp
+  k=$(key)
+  have_all && [ "$(cat "$OUT/.key" 2>/dev/null || true)" = "$k" ] || {
+    echo "windows-drivers.sh: $OUT holds no build of $NAME for these sources ($k)" >&2; return 1; }
+  tmp=$(mktemp -d)
+  printf 'sources %s\ncommit %s\n' "$k" "$(git rev-parse HEAD)" > "$tmp/BUILT-FROM"
+  mkdir -p "$dir"
+  tar -czf "$dir/$d-$k.tar.gz" -C "$OUT" "${FILES[@]}" -C "$tmp" BUILT-FROM
+  rm -rf "$tmp"
+  echo "    packed $dir/$d-$k.tar.gz"
+}
+
 publish_one() {
   local d=$1 k cur dirty tmp
   k=$(key)
@@ -214,8 +233,7 @@ publish_one() {
       echo "windows-drivers.sh: ${BUILD[*]} left no build of these sources in $OUT (${cur:-no .key}, sources $k)" >&2; exit 1; }
   fi
   tmp=$(mktemp -d)
-  printf 'sources %s\ncommit %s\n' "$k" "$(git rev-parse HEAD)" > "$tmp/BUILT-FROM"
-  tar -czf "$tmp/$d-$k.tar.gz" -C "$OUT" "${FILES[@]}" -C "$tmp" BUILT-FROM
+  pack_one "$d" "$tmp"
   gh release upload "$TAG" -R "$REPO" "$tmp/$d-$k.tar.gz"
   rm -rf "$tmp"
   echo "    published $d-$k.tar.gz"
@@ -223,6 +241,11 @@ publish_one() {
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
+PACK_DIR=
+if [ "$cmd" = pack ]; then
+  [ $# -ge 2 ] || { echo "windows-drivers.sh: pack <dir> <driver>..." >&2; exit 2; }
+  PACK_DIR=$1; shift
+fi
 # the drivers named, or all of them
 ds=("$@")
 [ ${#ds[@]} -gt 0 ] || ds=("${DRIVERS[@]}")
@@ -234,6 +257,8 @@ case "$cmd" in
     rc=0
     for d in "${ds[@]}"; do setup "$d"; fetch_one "$d" || rc=1; done
     exit $rc ;;
+  pack)
+    for d in "${ds[@]}"; do setup "$d"; pack_one "$d" "$PACK_DIR"; done ;;
   publish)
     # GitHub's installer puts gh where MSYS2's PATH does not look
     command -v gh >/dev/null 2>&1 || PATH="$PATH:/c/Program Files/GitHub CLI"
@@ -247,5 +272,5 @@ case "$cmd" in
         --notes "Windows guest binaries the PC builds (the WDDM driver, our viogpudo, the Win98 display driver, the 2ksbox agent), for the hosts and packages that do not build them: one asset per driver and source hash (scripts/windows-drivers.sh). Not a release."
     fi
     for d in "${ds[@]}"; do setup "$d"; publish_one "$d"; done ;;
-  *) sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,53p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
