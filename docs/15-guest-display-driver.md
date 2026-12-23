@@ -1419,8 +1419,15 @@ Protocol v10. `MaxStreams` is 16, what the era's T&L parts claim.
   declarations. A stale binding costs an 8-byte reference when it is a
   VRAM buffer and a copy when it is not. One vertex number indexes every
   stream, so stream *n*'s range starts at stream 0's first vertex at
-  stream *n*'s own stride. A stream that runs past its buffer is left
-  out. An FVF draw carries stream 0 alone.
+  stream *n*'s own stride. An FVF draw carries stream 0 alone.
+  An indexed draw may declare more vertices than a stream's buffer
+  holds; the cards read only what the indices name. So when a stream is
+  short the driver reads the indices and the range becomes the vertices
+  they use (`used_verts`, 2026-12-23). A stream still too short, or of a
+  draw without indices, is left out and reads as zeros on the host. The
+  Godfather II declares 761 vertices for a hairstyle that uses 685, with
+  a shorter buffer of texture coordinates: left out, the hair was
+  transparent.
 - **Record.** `D3DPT_DRAW8_STREAMS`. After the indices come a `{count,
   0}` pair and `count` `d3dpt_dp2_draw8_stream` entries (number 1..15
   increasing, stride, its own VRAM flag), each followed by bytes or
@@ -1436,7 +1443,8 @@ Protocol v10. `MaxStreams` is 16, what the era's T&L parts claim.
 - **Tests.** SHTEST's two-stream cases and STRMTEST (three streams from
   a StartVertex, BaseVertexIndex + MinIndex, a system-memory stream, a
   gap, stale streams under an FVF draw), with every buffer's first
-  vertices a decoy.
+  vertices a decoy; `D9CTEST -blits` (`guest-blits`) for the short
+  stream.
 
 ### Cube textures
 

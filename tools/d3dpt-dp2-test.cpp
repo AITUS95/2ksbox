@@ -483,6 +483,48 @@ int main(int argc, char **argv) {
         hr |= readback(&enc, H_RT);
         CHECK(hr == 0 && near_(px(104, 84), CLEAR_COLOR & 0xffffff, 2) && near_(px(404, 84), 0x404040, 2),
               "DRAW8 after the guest rewrote the VRAM buffer: the quad moved (0x%06x at the old place, 0x%06x at the new)", px(104, 84), px(404, 84));
+        /* a buffer drawn from many times is only sampled for writes nobody
+         * signalled (the executor's cache_fresh): a signalled write is seen
+         * at once, an unsignalled one between the samples within 16 draws,
+         * and the buffer is never sampled again. 96 vertices, the third
+         * quad of them drawn (bytes 384 to 576, no sample there) */
+        {
+            const uint16_t mid[6] = { 12, 13, 14, 15, 16, 17 };
+            const std::vector<uint16_t> midv(mid, mid + 6);
+            std::vector<tlv> many;
+            for (int k = 0; k < 16; k++) many.insert(many.end(), quad.begin(), quad.end());
+            tlv *vv = (tlv *)(vram + VB_OFF + 512);
+            memcpy(vv, many.data(), many.size() * sizeof(tlv));
+            memcpy(vram + IB_OFF + 64, mid, sizeof mid);
+            auto wrote = [&](uint32_t h, uint32_t off, uint32_t n) {
+                d3dpt_u32x3 *dr = (d3dpt_u32x3 *)d3dpt_enc_cmd(&enc, D3DPT_OP_VRAM_DIRTY_RANGE, sizeof *dr, 0); *dr = { h, off, n, 0 };
+            };
+            auto move = [&](float dx) { for (int i = 12; i < 18; i++) vv[i].x += dx; };
+            auto draw = [&]() {
+                Dp2Buf q;
+                q.clear(D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, CLEAR_COLOR, 1.0f);
+                q.draw8x(4, 2, FVF_TLVERTEX, many, H_VB, 512, midv, H_IB, 64, 0);
+                uint32_t e = send_dp2(&enc, q, vtx);
+                e |= readback(&enc, H_RT);
+                return e == 0 && near_(px(104, 84), 0x404040, 2) ? 1 : e == 0 && near_(px(404, 84), 0x404040, 2) ? 2 : 0;
+            };
+            wrote(H_VB, 512, (uint32_t)(many.size() * sizeof(tlv)));
+            wrote(H_IB, 64, sizeof mid);
+            int still = 0, late = 0;
+            for (int i = 0; i < 40; i++) still += draw() == 1;
+            move(300.0f);
+            wrote(H_VB, 512 + 384, 192);
+            int now = draw();
+            CHECK(still == 40 && now == 2, "a buffer drawn 40 times, then a signalled write: %d right, the next draw at place %d (want 2)", still, now);
+            for (int i = 0; i < 40; i++) draw();
+            move(-300.0f);
+            while (late < 40 && draw() != 1) late++;
+            CHECK(late < 16, "an unsignalled write between the samples: seen after %d draws (want under 16)", late);
+            for (int i = 0; i < 40; i++) draw();
+            move(300.0f);
+            now = draw();
+            CHECK(now == 2, "the same buffer written unsignalled again: seen at once (place %d, want 2)", now);
+        }
         /* hostile: a range beyond the buffer, an unknown buffer, a texture
          * named as a buffer, a flag the host does not know. The first three
          * skip the draw, the last refuses the record */

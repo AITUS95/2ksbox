@@ -322,6 +322,27 @@ live in its track doc; fixed things leave this list.
   the user's game starts with both. The driver was not run on Win98,
   which shares the caps.
 
+- **The Godfather II on XP: transparent hair, 20 to 27 frames/s**
+  (2026-12-23, user). The hair: a draw that declares more vertices than
+  its second stream's buffer holds lost that stream, its texture
+  coordinates, and all of it sampled one transparent texel; the driver
+  now takes the range from the indices (doc 15 "More than one vertex
+  stream"). All the hairstyles looked at in the character's menu are
+  right. The guest tools' driver has to be installed again. The frame
+  rate: 63 % of the vCPU compared the buffer cache's copies with VRAM,
+  whole, at every draw; a copy that has been unchanged is now sampled
+  (track M25's log, 2026-12-23). The same scene: 27 to 60 frames/s, the
+  game's cap, with a new executor alone; 42 to 60 from there into play. New cases in `guest-blits` (by
+  hand on an XP copy; it fails on the old driver) and `d3dpt-dp2`. Not
+  run on Win98, which shares the driver's half; the Windows 7 / 11
+  driver sends a short stream and the host still drops it. Not
+  confirmed by the user yet.
+  Open: "New Game" chosen first goes to the end credits (4 of 4 in a
+  copy; 1 or 2 processors, with and without the disc). Opening Options
+  and coming back first avoids them (4 of 4). The cause is not known.
+  "Resume game" on the user's save stayed on its loading screen for over
+  a minute, the one time it was tried.
+
 - **The player's Disc menu scrolls, and there is a Floppy menu**
   (2026-12-22, user). Machine > Disc lists the disc in the drive, the
   ones used last (`last_used` in `discs.toml`), then the rest of the

@@ -219,6 +219,24 @@ static ULONG inst_elements(ULONG f, ULONG inst)
     return (inst + div - 1) / div;
 }
 
+/* the vertices an indexed draw really reads, from min_index to its highest
+ * index (0: an index below min_index, which the host refuses) */
+static ULONG used_verts(const DP2WALK *w, ULONG ioff, ULONG nindices, ULONG min_index)
+{
+    const USHORT *ix = (const USHORT *)(w->ib.mem + ioff);
+    ULONG i, hi = 0;
+
+    for (i = 0; i < nindices; i++) {
+        if (ix[i] < min_index) {
+            return 0;
+        }
+        if (ix[i] > hi) {
+            hi = ix[i];
+        }
+    }
+    return hi - min_index + 1;
+}
+
 /* one self-contained draw for the host: the vertex range and the indices
  * copied into the record, or (v9) a VRAM buffer's handle and offset each.
  * Under a vertex shader (v10) every other stream bound whose range is
@@ -308,6 +326,25 @@ static void walk_draw(DP2WALK *w, ULONG prim, ULONG count, const DP2STREAM *vs, 
            (w->freq[0] & 0x3fffffff) : 0;
     if (w->shader && !w->one_stream && vs == &w->st[0] && voff % stride == 0) {
         first = voff / stride;
+        /* a stream shorter than an indexed draw's declared range: the cards
+         * read only the vertices the indices name, so the range becomes
+         * those (The Godfather II: a hairstyle of 685 vertices drawn as
+         * 761, its texture coordinates in a buffer that ends before that;
+         * left out, they read as zeros and the hair went transparent) */
+        for (i = 1; nindices && i < D3D_MAX_STREAMS; i++) {
+            const DP2STREAM *s = &w->st[i];
+
+            if (s->mem && s->stride && s->stride <= 1024 && !inst_elements(w->freq[i], inst) &&
+                first < s->bytes / s->stride && nverts > s->bytes / s->stride - first) {
+                ULONG n = used_verts(w, ioff, nindices, min_index);
+
+                if (n && n < nverts) {
+                    nverts = n;
+                    vbytes = nverts * stride;
+                }
+                break;
+            }
+        }
         for (i = 1; i < D3D_MAX_STREAMS; i++) {
             const DP2STREAM *s = &w->st[i];
             ULONG n = inst_elements(w->freq[i], inst);
