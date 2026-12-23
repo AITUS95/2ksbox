@@ -23,7 +23,9 @@
  * texture whose LOD leaves a small top level, 300 managed 1 MiB textures
  * drawn twice (more than the DirectDraw heap holds). It ends with "N failed".
  * `-alpha` checks that a full-screen A8R8G8B8 back buffer, plain and
- * multisampled, keeps its alpha in a StretchRect (Scarface, 2026-12-22).
+ * multisampled, keeps its alpha in a StretchRect (Scarface, 2026-12-22),
+ * that the alpha channel blends on its own, and that the card has what
+ * The Godfather II asks of one before it starts.
  * Log: C:\2KSBOX\D9CTEST.LOG. Runs on XP too, where every line is the
  * answer to compare with.
  *
@@ -680,6 +682,78 @@ static void back_alpha(IDirect3D9 *d3d, HWND wnd)
     }
 }
 
+/* What The Godfather II (2009) reads before it starts; one missing and it
+ * says that the graphics card is below its minimum */
+static void godfather_card(IDirect3D9 *d3d)
+{
+    D3DCAPS9 c;
+    HRESULT r32f, post;
+    BOOL ok;
+
+    memset(&c, 0, sizeof c);
+    IDirect3D9_GetDeviceCaps(d3d, 0, D3DDEVTYPE_HAL, &c);
+    r32f = IDirect3D9_CheckDeviceFormat(d3d, 0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, D3DUSAGE_RENDERTARGET, D3DRTYPE_TEXTURE,
+                                        D3DFMT_R32F);
+    post = IDirect3D9_CheckDeviceFormat(d3d, 0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, D3DUSAGE_QUERY_POSTPIXELSHADER_BLENDING,
+                                        D3DRTYPE_TEXTURE, D3DFMT_A8R8G8B8);
+    ok = c.PixelShaderVersion >= D3DPS_VERSION(3, 0) && (c.RasterCaps & 0x07000000) == 0x07000000 &&
+         (c.PrimitiveMiscCaps & 0x000a0000) == 0x000a0000 && (c.DevCaps2 & 1) && SUCCEEDED(r32f) && SUCCEEDED(post);
+    if (!ok) bad++;
+    say("%s the card a 2009 game asks for: ps 0x%08lx raster 0x%08lx misc 0x%08lx devcaps2 0x%08lx R32F 0x%08lx blending 0x%08lx\n",
+        ok ? "ok  " : "FAIL", c.PixelShaderVersion, c.RasterCaps, c.PrimitiveMiscCaps, c.DevCaps2, r32f, post);
+}
+
+/* D3DRS_SEPARATEALPHABLENDENABLE: a quad whose colour replaces the
+ * target's while the target's alpha stays; off, both are replaced */
+static void separate_alpha(IDirect3D9 *d3d, HWND wnd)
+{
+    static const struct { float x, y, z, w; DWORD c; } q[4] = {
+        { 0, 0, 0, 1, 0x80c0a060 }, { 64, 0, 0, 1, 0x80c0a060 }, { 0, 64, 0, 1, 0x80c0a060 }, { 64, 64, 0, 1, 0x80c0a060 },
+    };
+    IDirect3DDevice9 *dev = NULL;
+    IDirect3DSurface9 *rt = NULL;
+    HRESULT hr;
+    unsigned on;
+
+    hr = fullscreen(d3d, wnd, &dev);
+    if (SUCCEEDED(hr))
+        hr = IDirect3DDevice9_CreateRenderTarget(dev, 64, 64, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &rt, NULL);
+    if (FAILED(hr)) {
+        bad++;
+        say("FAIL separate alpha blend: no device or target 0x%08lx\n", hr);
+    }
+    for (on = 0; on < 2 && rt; on++) {
+        DWORD want = on ? 0x40c0a060 : 0x80c0a060, got;
+
+        clear_rt(dev, rt, 0x40203040);
+        IDirect3DDevice9_SetRenderTarget(dev, 0, rt);
+        IDirect3DDevice9_SetDepthStencilSurface(dev, NULL);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_ALPHABLENDENABLE, TRUE);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_SRCBLEND, D3DBLEND_ONE);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_DESTBLEND, D3DBLEND_ZERO);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_SEPARATEALPHABLENDENABLE, on);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_SRCBLENDALPHA, D3DBLEND_ZERO);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_DESTBLENDALPHA, D3DBLEND_ONE);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_BLENDOPALPHA, D3DBLENDOP_ADD);
+        IDirect3DDevice9_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        IDirect3DDevice9_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+        IDirect3DDevice9_SetTextureStageState(dev, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        IDirect3DDevice9_SetTextureStageState(dev, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+        IDirect3DDevice9_SetFVF(dev, D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
+        IDirect3DDevice9_BeginScene(dev);
+        hr = IDirect3DDevice9_DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, q, sizeof q[0]);
+        IDirect3DDevice9_EndScene(dev);
+        got = FAILED(hr) ? 0 : texel(dev, rt, 17, 33);
+        if (got != want) bad++;
+        say("%s separate alpha blend %s: 0x%08lx, 0x%08lx wanted\n", got != want ? "FAIL" : "ok  ", on ? "on" : "off", got, want);
+    }
+    if (rt) IDirect3DSurface9_Release(rt);
+    if (dev) IDirect3DDevice9_Release(dev);
+}
+
 /* A game that ends with its queries alive: full screen in a mode that is
  * not the desktop's, 200 occlusion queries counted, then out with nothing
  * released. 0 when the count came, 2 when it never did (a game loops on
@@ -801,7 +875,9 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "-query-child"))
         ExitProcess(query_child(d3d, wnd)); /* nothing released, on purpose */
     if (argc >= 2 && !strcmp(argv[1], "-alpha")) {
+        godfather_card(d3d);
         back_alpha(d3d, wnd);
+        separate_alpha(d3d, wnd);
         IDirect3D9_Release(d3d);
         DestroyWindow(wnd);
         say("D9CTEST: alpha, %u failed\n", bad);

@@ -14,7 +14,7 @@ use launcher_core::bundle::{Accel, Boot, CpuSpeed, Family, Optimization};
 use launcher_core::shader_library::{self, ProfileEntry};
 use launcher_core::wizard::{
     AccelNote, DISK_FILTER, FLOPPY_FILTER, Field, Form, MEDIA_FILTER, SOUNDFONT_FILTER, Section,
-    VOODOO2_LABEL, VOODOO2_UNDITHER_LABEL, NVIDIA_ID_LABEL, VRAM_512_LABEL, HOST_DRIVE_FIRST_LABEL,
+    VOODOO2_LABEL, VOODOO2_UNDITHER_LABEL, CORE2_LABEL, NVIDIA_ID_LABEL, VRAM_512_LABEL, HOST_DRIVE_FIRST_LABEL,
 };
 use mitsuami::core::{CurrentWindow, Ui};
 use mitsuami::prelude::*;
@@ -499,6 +499,14 @@ fn SystemPage() -> impl View {
                 @reset=move |()| wiz.edit(Form::reset_accel)
             />
             <AccelLine note=get(wiz, |f| accel(f.accel_note()))/>
+            <Show when=get(wiz, Form::core2_applies)>
+                <Column gap=Spacing::Md>
+                    <Checkbox checked=get(wiz, Form::core2) @change=move |on| wiz.edit(|f| f.choose_core2(on))>
+                        {CORE2_LABEL}
+                    </Checkbox>
+                    <Note text=get(wiz, |f| f.core2_note().to_owned())/>
+                </Column>
+            </Show>
             <Show when=get(wiz, Form::cpus_applies)>
                 <Column gap=Spacing::Md>
                     <Row gap=Spacing::Sm align=Align::Center>

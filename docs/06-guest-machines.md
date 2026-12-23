@@ -112,6 +112,7 @@ Modeled as a ~2002–2005 PC.
 |---|---|---|
 | Machine | `pc-i440fx-<ver>` | best compatibility with XP-era drivers; q35 unnecessary. Versioned as on 98 |
 | Accel | Automatic (KVM or WHPX with TCG behind it; TCG on macOS) | prefer an era CPU model for games: KVM `-cpu host` breaks Max Payne's level loading |
+| CPU | `pentium3`; `core2duo` with the form's "Core 2 Duo processor" (`core2`, XP only) | games of the later 2000s check for a processor with SSE2 (The Godfather II refuses to start on the Pentium III); not the default, since every other title was proved on the Pentium III |
 | RAM | 512 MB (64–3072) | the top is the practical 32-bit limit, below where PCI space eats RAM |
 | Video | `d3dpt-vga` + our driver (`cirrus`) | doc 15: the host's mode table (640×480…1600×1200, 16/32 bpp, 60/75/85 Hz), desktop from VRAM, Direct3D up to 9 through Microsoft's own runtime (track M16). Plain VGA (vga.sys, 800×600×4) until the driver is installed. The Cirrus is XP's in-box 2D driver (up to 1024×768×16). The standard VGA has **no** XP driver and is not offered |
 | Sound | AC'97 (SB16 + OPL3, none) | XP's in-box AC'97 driver; the SB16 for a DOS-era title |

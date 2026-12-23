@@ -355,6 +355,9 @@ pub fn details(machine: &Machine, shader: String) -> Vec<DetailGroup> {
         ("Memory", format!("{} MB", machine.ram_mb)),
         ("Processor", machine.effective_cpu_speed().label().to_owned()),
     ];
+    if machine.family == Family::Xp {
+        system.push(("Processor type", if machine.core2 { "Core 2 Duo" } else { "Pentium III" }.to_owned()));
+    }
     // The count only where the family can have more than one.
     if bundle::cpus_range(machine.family).is_some() {
         system.push(("Processors", machine.effective_cpus().to_string()));

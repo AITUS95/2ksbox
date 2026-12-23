@@ -253,7 +253,7 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
             // a bundle, change the fields given, save it back in place.
             // `-` keeps a field as it is.
             let usage =
-                "usage: --wizard-edit <machine.toml> <new-name|-> [ram-mb|-] [auto|kvm|tcg|-] [net|nonet] [cpu-speed|-] [boot|-] [seamless|noseamless] [d3dpt|std|cirrus|-] [none|usb|keys|-] [voodoo|voodoo-undither|novoodoo|-] [extra-qemu-args|-] [auto|dxvk|system|-] [clipboard|noclipboard|-] [shared-folder|none|-] [cpus|-] [/dev/srN|D:|<macOS drive model>|none|-] [<n>x|max|-] [real|shelf|-] [nvidia|nonvidia|-]";
+                "usage: --wizard-edit <machine.toml> <new-name|-> [ram-mb|-] [auto|kvm|tcg|-] [net|nonet] [cpu-speed|-] [boot|-] [seamless|noseamless] [d3dpt|std|cirrus|-] [none|usb|keys|-] [voodoo|voodoo-undither|novoodoo|-] [extra-qemu-args|-] [auto|dxvk|system|-] [clipboard|noclipboard|-] [shared-folder|none|-] [cpus|-] [/dev/srN|D:|<macOS drive model>|none|-] [<n>x|max|-] [real|shelf|-] [nvidia|nonvidia|-] [vram512|vram128|-] [core2|pentium3|-]";
             let path: PathBuf = args.next().expect(usage).into();
             let new_name = args.next().expect(usage);
             let mut form = wizard::Form::default();
@@ -432,6 +432,13 @@ pub fn run(verb: &str, args: &mut impl Iterator<Item = String>) -> Option<i32> {
                 Some("vram512") => form.choose_vram_512(true),
                 Some("vram128") => form.choose_vram_512(false),
                 Some(x) => panic!("the video memory is vram512 or vram128, not {x}"),
+            }
+            // The processor's model (`Machine::core2`).
+            match args.next().as_deref() {
+                None | Some("-") => {}
+                Some("core2") => form.choose_core2(true),
+                Some("pentium3") => form.choose_core2(false),
+                Some(x) => panic!("the processor is core2 or pentium3, not {x}"),
             }
             match form.submit(&library::dir().unwrap_or_default()) {
                 Some(saved) => println!("{}", saved.display()),

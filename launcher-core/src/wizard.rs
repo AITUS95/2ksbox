@@ -38,6 +38,8 @@ pub const SHADER_DEFAULT_LABEL: &str = "(default)";
 /// The Voodoo 2 checkbox (`Form::voodoo2`), and the machine details' row
 /// for the same field (`machines::details`).
 pub const VOODOO2_LABEL: &str = "3dfx Voodoo 2";
+/// The checkbox for `Machine::core2`.
+pub const CORE2_LABEL: &str = "Core 2 Duo processor";
 /// The checkbox for `Machine::nvidia_id`.
 pub const NVIDIA_ID_LABEL: &str = "Present the graphics card to games as NVIDIA";
 /// The checkbox for `Machine::vram_512`.
@@ -187,6 +189,8 @@ pub struct Form {
     /// property of the host, with the same three entries on every
     /// machine that has our adapter.
     d3d9: D3d9,
+    /// `Machine::core2`: a Core 2 Duo in place of the Pentium III, XP only.
+    core2: bool,
     /// `Machine::nvidia_id`: our adapter shown to games as an NVIDIA card.
     nvidia_id: bool,
     /// `Machine::vram_512`: the 512 MiB board, XP only.
@@ -343,6 +347,7 @@ impl Default for Form {
             video: bundle::default_video(Family::Win98).unwrap_or(Video::Std),
             video_chosen: false,
             d3d9: D3d9::Auto,
+            core2: false,
             nvidia_id: false,
             vram_512: false,
             sound: bundle::default_sound(Family::Win98),
@@ -446,6 +451,7 @@ impl Form {
             video: machine.effective_video().unwrap_or(Video::Std),
             video_chosen: true,
             d3d9: machine.d3d9.unwrap_or(D3d9::Auto),
+            core2: machine.core2,
             nvidia_id: machine.nvidia_id,
             vram_512: machine.vram_512,
             sound: machine.effective_sound(),
@@ -1389,6 +1395,29 @@ impl Form {
         self.d3d9 = D3d9::Auto;
     }
 
+    pub fn core2(&self) -> bool {
+        self.core2
+    }
+
+    pub fn choose_core2(&mut self, on: bool) {
+        self.core2 = on;
+    }
+
+    /// Windows 98 mishandles a CPU this new, and Windows 7 and 11 have a
+    /// newer one already.
+    pub fn core2_applies(&self) -> bool {
+        self.family == Family::Xp
+    }
+
+    pub fn core2_note(&self) -> &'static str {
+        if self.core2 {
+            "For games of the later 2000s that ask for a newer processor (The Godfather II). \
+             If an older game misbehaves, turn it off."
+        } else {
+            "Games see a Pentium III, which has no SSE2."
+        }
+    }
+
     pub fn nvidia_id(&self) -> bool {
         self.nvidia_id
     }
@@ -1973,6 +2002,7 @@ impl Form {
                 cpu_speed: None,
                 video: None,
                 d3d9: None,
+                core2: false,
                 nvidia_id: false,
                 vram_512: false,
                 sound: None,
@@ -2028,6 +2058,7 @@ impl Form {
         machine.video = bundle::video_choices(self.family).contains(&self.video).then_some(self.video);
         machine.d3d9 = Some(self.d3d9);
         // Kept only with our adapter, the one device it is a property of.
+        machine.core2 = self.core2 && self.family == Family::Xp;
         machine.nvidia_id = self.nvidia_id && self.video == Video::D3dpt;
         machine.vram_512 = self.vram_512 && self.vram_512_applies();
         // Written out explicitly, like the accelerator: what the form
