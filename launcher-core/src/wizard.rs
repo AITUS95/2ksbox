@@ -193,7 +193,7 @@ pub struct Form {
     core2: bool,
     /// `Machine::nvidia_id`: our adapter shown to games as an NVIDIA card.
     nvidia_id: bool,
-    /// `Machine::vram_512`: the 512 MiB board, XP only.
+    /// `Machine::vram_512`: the 512 MiB board, XP and Windows 7.
     vram_512: bool,
     /// Whether the adapter in the field is one somebody picked, the way
     /// `ram_chosen` works for the memory. Until it is, switching family
@@ -1433,8 +1433,16 @@ impl Form {
     }
 
     /// What the checkbox does, and what switching it costs the guest.
+    /// XP and 98 take our driver for the new card by themselves; Windows 7
+    /// and later rank an unsigned driver below their own basic VGA one, so
+    /// there only SETUP puts it in (doc 15, "Shape").
     pub fn nvidia_id_notes(&self) -> &'static [&'static str] {
-        if self.nvidia_id {
+        if self.nvidia_id && matches!(self.family, Family::Win7 | Family::Win11) {
+            &[
+                "Games see an NVIDIA card. Some enable features only on a maker they know (shadows in Need for Speed: Most Wanted).",
+                "Windows sees a new card after the switch: run SETUP from the guest tools disc again, then restart. Until then games have no 3D.",
+            ]
+        } else if self.nvidia_id {
             &[
                 "Games see an NVIDIA card. Some enable features only on a maker they know (shadows in Need for Speed: Most Wanted).",
                 "Windows sees a new card after the switch and installs the driver again from the guest tools disc.",
@@ -1452,17 +1460,17 @@ impl Form {
         self.vram_512 = on;
     }
 
-    /// XP on our adapter only: the 32-bit driver tested with it. Windows
-    /// 11 always has 512 already, and 98's driver keeps the default.
+    /// XP and Windows 7 on our adapter: the 32-bit drivers tested with it.
+    /// Windows 11 always has 512 already, and 98's driver keeps the default.
     pub fn vram_512_applies(&self) -> bool {
-        self.d3d9_applies() && self.family == Family::Xp
+        self.d3d9_applies() && self.family.takes_vram_512()
     }
 
     /// What the checkbox does, and what it costs.
     pub fn vram_512_notes(&self) -> &'static [&'static str] {
         if self.vram_512 {
             &[
-                "Games get about 440 MB of video memory. Crysis and other games made for 256 MB cards need it.",
+                "Games get about 440 MB of video memory. Crysis, The Godfather II and other games made for 256 MB cards need it.",
                 "The board takes 512 MB of the host's memory while the machine runs.",
             ]
         } else {

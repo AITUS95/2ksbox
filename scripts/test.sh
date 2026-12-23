@@ -867,8 +867,8 @@ cpus_check() { # the processor count: XP and 7 under hardware virtualization, Wi
   return $rc
 }
 
-vram_check() { # the 512 MiB board (Machine::vram_512): XP on our adapter only (doc 15)
-  local rc=0 dir="$OUT/vram" xp w98 o
+vram_check() { # the 512 MiB board (Machine::vram_512): XP and Windows 7 on our adapter (doc 15)
+  local rc=0 dir="$OUT/vram" xp w7 w98 o
   rm -rf "$dir"; mkdir -p "$dir/library"
   export LAUNCHER_LIBRARY_DIR="$dir/library" LAUNCHER_DISC_LIBRARY="$dir/discs.toml"
   export LAUNCHER_SHADER_PROFILES_DIR="$dir/profiles"
@@ -886,6 +886,12 @@ vram_check() { # the 512 MiB board (Machine::vram_512): XP on our adapter only (
   edit "$xp" vram128 || { echo "--wizard-edit vram128 failed"; return 1; }
   case "$(dev "$xp")" in *vgamem_mb*) echo "XP back at 128 still has $(dev "$xp")"; rc=1;; esac
   grep -q '^vram_512' "$xp" && { echo "vram128 left vram_512 in the bundle"; rc=1; }
+  # Windows 7 takes it too, and keeps the interrupt its driver needs.
+  w7="$($LAUNCHERX --new win7 W7 "$dir/disk.qcow2")" || { echo "--new win7 failed"; return 1; }
+  case "$(dev "$w7")" in *vgamem_mb*) echo "a new Windows 7 machine has $(dev "$w7")"; rc=1;; esac
+  edit "$w7" vram512 || { echo "--wizard-edit win7 failed"; return 1; }
+  case "$(dev "$w7")" in *,vgamem_mb=512,irq=on*) ;; *) echo "Windows 7 with vram512: '$(dev "$w7")'"; rc=1;; esac
+  grep -q $'\tVideo memory\t512 MB' <<<"$($LAUNCHERX --machine-details "$w7" 2>&1)" || { echo "Windows 7 details have no Video memory row"; rc=1; }
   # Windows 98's driver keeps the default board, whatever is asked.
   w98="$($LAUNCHERX --new win98 W98 "$dir/disk.qcow2")" || { echo "--new win98 failed"; return 1; }
   edit "$w98" vram512 || { echo "--wizard-edit win98 failed"; return 1; }
@@ -3605,6 +3611,20 @@ for f in infs:
     lines = [l for l in open(f"{d}/{f}", encoding="latin-1").read().splitlines() if l.startswith("DriverVer=")]
     ok = len(lines) == 1 and lines[0].endswith(f",{v}.0")
     print(f"{f}: {lines[0] if lines else 'no DriverVer'}")
+    bad += not ok
+# a WDDM INF names its binaries' hash (build-wrappers.sh): Windows 7 keeps
+# the driver it has when the INF's bytes are the same
+import hashlib
+for f in infs:
+    w = f.split("/")[0]
+    if not w.startswith("WDDM"):
+        continue
+    h = hashlib.sha256()
+    for ext in (".SYS", ".DLL"):
+        for b in sorted(n for n in os.listdir(f"{d}/{w}") if n.startswith("D3DPT") and n.endswith(ext)):
+            h.update(open(f"{d}/{w}/{b}", "rb").read())
+    ok = f"; Build={h.hexdigest()[:16]}" in open(f"{d}/{f}", encoding="latin-1").read().splitlines()
+    print(f"{f}: its binaries' hash {'found' if ok else 'MISSING'}")
     bad += not ok
 sys.exit(1 if bad else 0)
 PY

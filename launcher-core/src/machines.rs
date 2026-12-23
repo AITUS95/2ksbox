@@ -320,7 +320,7 @@ pub fn details(machine: &Machine, shader: String) -> Vec<DetailGroup> {
         if machine.nvidia_id {
             display.push(("Card maker games see", "NVIDIA".to_owned()));
         }
-        if machine.vram_512 && machine.family == Family::Xp {
+        if machine.vram_512 && machine.family.takes_vram_512() {
             display.push(("Video memory", "512 MB".to_owned()));
         }
     }

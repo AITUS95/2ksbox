@@ -124,10 +124,11 @@ the guest tools' SETUP installs the driver and turns Aero on.
 
 ### Games that want more video memory
 
-Windows XP machines have 128 MB of video memory, of which games get
+Windows XP and Windows 7 machines have 128 MB of video memory, of which games get
 about 60 MB: enough for games up to about 2006. Newer games made for
-256 MB cards, such as Crysis, run out and close, often when a level
-loads. Tick **512 MB of video memory** under the **Direct3D** setting
+256 MB cards, such as Crysis, run out. On Windows XP they close, often
+when a level loads; on Windows 7 they can slow to a frame a second (The
+Godfather II). Tick **512 MB of video memory** under the **Direct3D** setting
 to give games about 440 MB. The machine then takes 512 MB more of your
 computer's memory while it runs. It needs the guest tools' current display
 driver: after an update of 2ksbox, run the guest tools' SETUP again.
@@ -144,6 +145,11 @@ Windows sees a new card the first time it starts after the switch, and
 after you switch back. It installs the driver for it again, the same
 driver the guest tools put in. If it asks for one, point it at the guest
 tools disc or run `SETUP` from it again.
+
+Windows 7 doesn't do this by itself: it uses its own basic display driver
+instead, and games say they can't start the video hardware (The Godfather
+II). After the switch, run `SETUP` from the guest tools disc again and
+restart Windows.
 
 ### Games that want a newer processor
 

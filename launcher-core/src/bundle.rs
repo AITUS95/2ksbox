@@ -74,6 +74,12 @@ impl Family {
         matches!(self, Family::Win11)
     }
 
+    /// Whether the machine can have the 512 MiB board
+    /// (`Machine::vram_512`).
+    pub fn takes_vram_512(self) -> bool {
+        matches!(self, Family::Xp | Family::Win7)
+    }
+
     /// Whether the machine can have a shared folder (M23): libsmb speaks
     /// SMB1 to Windows 98 and XP (step 8) and SMB2/3 to 7 and 11. DOS and
     /// "Other" have no client for it.
@@ -1342,14 +1348,18 @@ pub struct Machine {
     pub nvidia_id: bool,
 
     /// 512 MiB of video memory on our adapter in place of the default
-    /// 128 (`vgamem_mb=512`), on XP only. The default leaves the
+    /// 128 (`vgamem_mb=512`), on XP and Windows 7 (`takes_vram_512`). The
+    /// default leaves the
     /// DirectDraw heap about 62 MiB once the Direct3D window has its 64,
     /// and Crysis, a 256 MB-card game, fails to create its vertex buffers
     /// in it and crashes at a new game (doc 15). Not 256: SeaBIOS puts a
     /// 256 MiB BAR at 0xE0000000, under the OpenGL pass-through's fixed
     /// windows at 0xEA000000, which hide the Direct3D window; a 512 MiB
     /// BAR goes to 0xC0000000, below them. The guest maps 256 MiB of it
-    /// into a game at most (`D3DPT_HEAP_MAX`). Off unless picked.
+    /// into a game at most (`D3DPT_HEAP_MAX`). Windows 7's WDDM memory
+    /// segment is 447 MiB with it in place of 63, which The Godfather II
+    /// overflows: Windows then moves its textures in and out every frame
+    /// (one frame a second). Off unless picked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub vram_512: bool,
 
@@ -2000,8 +2010,8 @@ impl Machine {
                 if self.nvidia_id {
                     dev.push_str(",nvidia-id=on");
                 }
-                // The bigger board (`Machine::vram_512`), XP's alone.
-                if self.vram_512 && self.family == Family::Xp {
+                // The bigger board (`Machine::vram_512`).
+                if self.vram_512 && self.family.takes_vram_512() {
                     dev.push_str(",vgamem_mb=512");
                 }
                 // Windows 7's WDDM driver needs the adapter's interrupt:

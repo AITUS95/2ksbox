@@ -390,6 +390,11 @@ struct Ddi {
     /* D3DPT_DP2_TRACE_FRAMES=n: the trace runs through n readbacks (a
      * composited desktop's clients draw across several of DWM's frames) */
     uint32_t trace_frames = env("D3DPT_DP2_TRACE_FRAMES") ? (uint32_t)atoi(env("D3DPT_DP2_TRACE_FRAMES")) : 1, trace_left = 0;
+    /* D3DPT_DP2_TRACE_PRIMS=n: pictures and vertices only of draws of at
+     * most n primitives (the full-screen passes: 2), the rest counted: a
+     * whole frame's pictures hold the device for half a minute, and Windows
+     * 7 resets it (TDR) or stops before the frame ends */
+    uint32_t trace_prims = env("D3DPT_DP2_TRACE_PRIMS") ? (uint32_t)atoi(env("D3DPT_DP2_TRACE_PRIMS")) : 0;
     uint32_t trace_draws = 0;               /* draw-<n>.ppm snapshots of the traced frame */
     std::vector<uint32_t> trace_texs;       /* the textures the trace has dumped (tex-<handle>.ppm) */
     uint32_t tex_blt_lines = 0;             /* texture BLTs logged with what the host read (v23) */
@@ -2210,10 +2215,36 @@ struct Dp2 {
             id = vram_range(u32(q + sizeof h + vb), u32(q + sizeof h + vb + 4), (size_t)h.nindices * isz, "index");
             if (!id) return true;
         }
+        /* an indexed draw may declare more vertices than a stream's buffer
+         * holds: a card reads only what the indices name, so the range
+         * becomes the vertices they use. XP's driver does it (used_verts);
+         * Windows 7's hands over the buffers as they are, and The Godfather
+         * II's hair lost its texture coordinates */
+        if (shader && h.nindices && next) {
+            auto vs = c.vshaders.find(h.fvf);
+            bool over = false;
+            for (uint32_t i = 0; i < next && !over && vs != c.vshaders.end(); i++) {
+                const Ext &e = ext[i];
+                if (e.elems || !(e.flags & D3DPT_DRAW8_VRAM_VB) || !(vs->second.streams & (1u << e.stream))) continue;
+                VramSurf *s = surf_named(x, u32(e.p));
+                uint32_t off = u32(e.p + 4);
+                over = s && (s->d.caps & D3DPT_VS_BUFFER) && off < s->d.width && (uint64_t)h.nverts * e.stride > s->d.width - off;
+            }
+            if (over) {
+                uint32_t lo = UINT32_MAX, hi = 0;
+                for (uint32_t i = 0; i < nv && i < h.nindices; i++) {
+                    uint32_t v = isz == 4 ? u32(id + 4 * (size_t)i) : u16(id + 2 * (size_t)i);
+                    if (v < lo) lo = v;
+                    if (v > hi) hi = v;
+                }
+                if (lo >= h.min_index && lo <= hi && hi - h.min_index < h.nverts) h.nverts = hi - h.min_index + 1;
+            }
+        }
         /* trace: the vertices drawn, stream 0 in the order the draw uses
          * them, as draw-<n>.vtx (one line each: index, then its dwords as
          * floats and hex) next to the draw's picture */
-        if (d.trace) {
+        snap_skip = d.trace_prims && h.prim_count > d.trace_prims;
+        if (d.trace && !snap_skip) {
             const char *slash = strrchr(d.trace_flag, '/');
             char path[512];
             snprintf(path, sizeof path, "%.*s/draw-%03u.vtx", slash ? (int)(slash - d.trace_flag) : 1, slash ? d.trace_flag : ".",
@@ -2487,8 +2518,10 @@ struct Dp2 {
         }
     }
     /* trace: the render target after a draw, as draw-<n>.ppm next to the flag file */
+    bool snap_skip = false;                 /* D3DPT_DP2_TRACE_PRIMS: this draw is over it */
     void snap() {
         if (!d.trace) return;
+        if (snap_skip) { snap_skip = false; d.trace_draws++; return; }
         snap_textures();
         VramSurf *rt = surf(x, c.rt);
         if (!rt || !rt->rt) return;

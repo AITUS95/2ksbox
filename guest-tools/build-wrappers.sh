@@ -470,6 +470,10 @@ for d in WDDM WDDM64 WDDMARM; do
   gt_stamp_inf < "$f" > "$f.new" && mv "$f.new" "$f"
   grep -q "^DriverVer=$GT_DRIVER_DATE,$GT_VERSION4" "$f" \
     || { echo "ERROR: $d/d3dptkmd.inf has no DriverVer to stamp"; exit 1; }
+  # Windows 7's driver store names a package after its INF's bytes: with the
+  # INF of the driver it has, SETUP said "installed" and the old files
+  # stayed. The binaries' hash makes each build's INF its own.
+  printf '; Build=%s\n' "$(LC_ALL=C; cat "$OUT/iso/$d"/d3dpt*.sys "$OUT/iso/$d"/d3dpt*.dll | sha256sum | cut -c1-16)" >> "$f"
 done
 sed -e "s/@REV@/$REV/" "$ROOT/guest-tools/README-ISO.txt" \
   | crlf > "$OUT/iso/README.TXT"

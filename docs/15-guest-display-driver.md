@@ -61,7 +61,15 @@ Win98 (`guest-tools/version.sh`; dxdiag's "Main Driver" version is
   also matches `PCI\VEN_10DE&DEV_3D00`, the miniport retries
   `VideoPortGetAccessRanges` with it, the 9x VxD's bus scan and `DRVINST`
   take either; the launcher's "Present the graphics card to games as
-  NVIDIA" (`Machine::nvidia_id`).
+  NVIDIA" (`Machine::nvidia_id`). On Windows 7 the switch needs SETUP
+  again (2026-12-23): Windows finds our INF in its driver store for the
+  new ID, but unsigned it ranks `0x80f82001`, below the inbox VGA
+  driver's compatible-ID match (`0x00fe2006`), so the machine runs on
+  basic VGA with no Direct3D until `DRVINST` forces ours
+  (`setupapi.dev.log`). The form's note says so.
+  An update needs an INF of its own too: with the same bytes Windows 7
+  keeps the stored package's files and reports success, so
+  `build-wrappers.sh` ends each WDDM INF with its binaries' hash.
 - **`bar64=on`** (Windows 11 on Arm only, track M25) makes VRAM a 64-bit
   BAR 0 (slots 0 and 1) and moves the registers to BAR 2, so the
   firmware can place VRAM above 4 GiB; only the WDDM kernel driver reads
@@ -335,7 +343,7 @@ This is what `ddraw.dll` → `dxg.sys` sees behind the display driver.
     command window above it. The view is one piece of the process's 2
     GB, so the heap stops at 256 MiB, the aperture a GeForce of the era
     mapped: on a 512 MiB board (`vgamem_mb=512`, the launcher's "512 MB
-    of video memory", XP only) the whole board's view failed in Crysis
+    of video memory") the whole board's view failed in Crysis
     and every `Lock` of a video-memory buffer with it. Not 256: that BAR
     lands at 0xE0000000, under the OpenGL pass-through's fixed windows
     at 0xEA000000, which hide the command window.
@@ -1427,7 +1435,10 @@ Protocol v10. `MaxStreams` is 16, what the era's T&L parts claim.
   draw without indices, is left out and reads as zeros on the host. The
   Godfather II declares 761 vertices for a hairstyle that uses 685, with
   a shorter buffer of texture coordinates: left out, the hair was
-  transparent.
+  transparent. Windows 7's driver names the buffers with the count as
+  declared, so the executor does the same for a VRAM stream the
+  declaration reads (`draw8`; the `d3dpt-dp2` case "a stream shorter than
+  the vertices declared").
 - **Record.** `D3DPT_DRAW8_STREAMS`. After the indices come a `{count,
   0}` pair and `count` `d3dpt_dp2_draw8_stream` entries (number 1..15
   increasing, stride, its own VRAM flag), each followed by bytes or

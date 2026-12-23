@@ -55,7 +55,7 @@ typedef struct UMD_RES {
     D3DDDIARG_CREATERESOURCE cr;                  /* as created (pSurfList not kept) */
     D3DKMT_HANDLE kmt;                            /* the allocation, 0 for system memory */
     D3DPT_ALLOC_DESC d;
-    UINT nsub;
+    UINT nsub, depth;                             /* a volume's depth, 0 for anything else */
     struct UMD_SUB { UINT off, pitch, slice; const void *sysmem; } *sub;
     BOOL rendered;                                /* the host drew into it: read back before the CPU sees it */
     BOOL opened;                                  /* another process's allocation (OpenResource): its kernel handle released by hResource */
@@ -479,6 +479,7 @@ static HRESULT APIENTRY umd_create_resource(HANDLE h, D3DDDIARG_CREATERESOURCE *
     r->cr = *c;
     r->cr.pSurfList = NULL;
     r->nsub = c->SurfCount;
+    r->depth = c->Flags.Volume && c->SurfCount ? c->pSurfList[0].Depth : 0;
     r->d.magic = D3DPT_ALLOC_MAGIC;
     r->d.kind = D3DPT_ALLOC_D3D;
     r->d.caps = umd_res_caps(c);
@@ -1614,6 +1615,90 @@ static HRESULT APIENTRY umd_tex_blt(HANDLE h, CONST D3DDDIARG_TEXBLT *a)
     return S_OK;
 }
 
+/* one axis of a VOLBLT's box at a level: its start on both sides and how
+ * much of it lies inside both (0: none) */
+static UINT vol_axis(UINT from, UINT to, UINT at, UINT ssize, UINT dsize, UINT slv, UINT dlv, UINT *s0, UINT *d0)
+{
+    UINT n = to > from ? (to - from) >> slv : 0;
+
+    ssize = ssize >> slv ? ssize >> slv : 1;
+    dsize = dsize >> dlv ? dsize >> dlv : 1;
+    *s0 = from >> slv;
+    *d0 = at >> dlv;
+    if (!n) n = 1;                    /* a level smaller than the box is deep in the chain */
+    if (*s0 >= ssize || *d0 >= dsize) {
+        return 0;
+    }
+    if (n > ssize - *s0) n = ssize - *s0;
+    if (n > dsize - *d0) n = dsize - *d0;
+    return n;
+}
+
+/* VOLBLT: SrcBox of the source volume's level 0 (and the same part of
+ * every level both have) to DstX / Y / Z, as the XP driver's VOLUMEBLT
+ * (core_dp2.c, walk_volumeblt): UpdateTexture and a managed volume's
+ * upload. DXT in whole blocks. While it was not done, a volume kept its
+ * zeros: The Godfather II grades its picture through two 32x32x32 lookup
+ * tables, and every scene came out black */
+static HRESULT APIENTRY umd_vol_blt(HANDLE h, CONST D3DDDIARG_VOLUMEBLT *a)
+{
+    UMD_DEV *d = (UMD_DEV *)h;
+    UMD_RES *dst = (UMD_RES *)a->hDstResource, *src = (UMD_RES *)a->hSrcResource;
+    const D3DDDIBOX *b = &a->SrcBox;
+    /* a source with no format of its own is the destination's, as in TEXBLT
+     * (XP's d3d9.dll registers system-memory ones so) */
+    UINT fmt = (UINT)dst->cr.Format, sfmt = src->cr.Format ? (UINT)src->cr.Format : fmt;
+    BOOL dxt = umd_is_dxt(fmt);
+    UINT texel = umd_row_bytes(fmt, dxt ? 4 : 1);     /* a texel, or a DXT block */
+    UINT lv, skip = 0;
+    BYTE *sb, *db;
+
+    if (!texel || !dst->depth || !src->depth || (fmt != sfmt && (dxt || umd_is_dxt(sfmt) || umd_row_bytes(sfmt, 1) != texel)) ||
+        b->Right <= b->Left || b->Bottom <= b->Top || b->Back <= b->Front) {
+        umd_log("VolBlt refused: fmt %u depth %u -> fmt %u depth %u", sfmt, src->depth, fmt, dst->depth);
+        return S_OK;
+    }
+    /* a longer source chain starts at its level the destination's size */
+    while (skip + 1 < src->nsub && (src->d.w >> skip) > dst->d.w) {
+        skip++;
+    }
+    cmd_flush(d);
+    sb = lock_res(d, src, TRUE);
+    db = lock_res(d, dst, FALSE);
+    if (!sb || !db) {
+        umd_log("VolBlt %ux%ux%u: no lock of the %s", dst->d.w, dst->d.h, dst->depth, !sb ? "source" : "destination");
+    }
+    for (lv = 0; sb && db && lv < dst->nsub && lv + skip < src->nsub; lv++) {
+        UINT sl = lv + skip, x0, y0, z0, x1, y1, z1, y, z;
+        UINT cw = vol_axis(b->Left, b->Right, a->DstX, src->d.w, dst->d.w, sl, lv, &x0, &x1);
+        UINT ch = vol_axis(b->Top, b->Bottom, a->DstY, src->d.h, dst->d.h, sl, lv, &y0, &y1);
+        UINT cd = vol_axis(b->Front, b->Back, a->DstZ, src->depth, dst->depth, sl, lv, &z0, &z1);
+        BYTE *s = sub_mem(src, sb, sl), *t = sub_mem(dst, db, lv);
+
+        if (!cw || !ch || !cd || !s || !t) {
+            continue;
+        }
+        if (dxt) {
+            cw = (x0 + cw + 3) / 4 - x0 / 4;
+            ch = (y0 + ch + 3) / 4 - y0 / 4;
+            x0 /= 4;
+            y0 /= 4;
+            x1 /= 4;
+            y1 /= 4;
+        }
+        for (z = 0; z < cd; z++) {
+            for (y = 0; y < ch; y++) {
+                CopyMemory(t + (z1 + z) * dst->sub[lv].slice + (y1 + y) * dst->sub[lv].pitch + x1 * texel,
+                           s + (z0 + z) * src->sub[sl].slice + (y0 + y) * src->sub[sl].pitch + x0 * texel, cw * texel);
+            }
+        }
+    }
+    if (db) unlock_res(d, dst);
+    if (sb) unlock_res(d, src);
+    vram_dirty(d, dst);
+    return S_OK;
+}
+
 static HRESULT APIENTRY umd_buf_blt(HANDLE h, CONST D3DDDIARG_BUFFERBLT *a)
 {
     UMD_DEV *d = (UMD_DEV *)h;
@@ -2053,7 +2138,6 @@ static HRESULT APIENTRY umd_flush(HANDLE h)
 
 STUB3(PFND3DDDI_DRAWRECTPATCH, umd_draw_rect_patch, CONST D3DDDIARG_DRAWRECTPATCH *, CONST D3DDDIRECTPATCH_INFO *, CONST FLOAT *)
 STUB3(PFND3DDDI_DRAWTRIPATCH, umd_draw_tri_patch, CONST D3DDDIARG_DRAWTRIPATCH *, CONST D3DDDITRIPATCH_INFO *, CONST FLOAT *)
-STUB1(PFND3DDDI_VOLBLT, umd_vol_blt, CONST D3DDDIARG_VOLUMEBLT *)
 STUB1(PFND3DDDI_STATESET, umd_state_set, D3DDDIARG_STATESET *)
 STUB1(PFND3DDDI_SETPRIORITY, umd_set_priority, CONST D3DDDIARG_SETPRIORITY *)
 STUB2(PFND3DDDI_UPDATEPALETTE, umd_update_palette, CONST D3DDDIARG_UPDATEPALETTE *, CONST PALETTEENTRY *)

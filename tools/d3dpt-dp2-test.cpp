@@ -831,6 +831,23 @@ int main(int argc, char **argv) {
             hr = send_dp2(&enc, m2, vtx);
             hr |= readback(&enc, H_RT);
             CHECK(hr == 0 && near_(px(100, 100), 0xff00ff, 2), "two streams, the colour in a VRAM buffer, indexed (MinIndex 2): 0x%06x", px(100, 100));
+            /* more vertices declared than the colour's buffer holds, the
+             * indices naming only those it does (The Godfather II's hair) */
+            {
+                std::vector<pos4> more = p4;
+                more.insert(more.end(), 4, p4[0]);
+                uint8_t keep[6 * sizeof(col8)];
+                const uint32_t at = VB_SIZE - (uint32_t)sizeof keep;
+                memcpy(keep, vram + VB_OFF + at, sizeof keep);
+                memcpy(vram + VB_OFF + at, mag.data(), sizeof keep);
+                Dp2Buf mu;
+                mu.clear(D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, CLEAR_COLOR, 1.0f);
+                mu.draw8m(4, 2, H_VS2, more, { 2, 3, 4, 5, 6, 7 }, 2, { Dp2Buf::strm_vram(1, sizeof(col8), H_VB, at) });
+                hr = send_dp2(&enc, mu, vtx);
+                hr |= readback(&enc, H_RT);
+                CHECK(hr == 0 && near_(px(100, 100), 0xff00ff, 2), "a stream shorter than the vertices declared, the indices inside it: 0x%06x", px(100, 100));
+                memcpy(vram + VB_OFF + at, keep, sizeof keep);
+            }
             /* a gap: streams 0 and 2 read, stream 1 not bound at all */
             Dp2Buf m3;
             m3.create_vs(H_VS02, { STREAM(0), REG(0, T_FLOAT4), STREAM(2), REG(5, T_D3DCOLOR), 0xFFFFFFFFu }, vs_code);
