@@ -337,11 +337,17 @@ live in its track doc; fixed things leave this list.
   run on Win98, which shares the driver's half; the Windows 7 / 11
   driver sends a short stream and the host still drops it. Not
   confirmed by the user yet.
-  Open: "New Game" chosen first goes to the end credits (4 of 4 in a
-  copy; 1 or 2 processors, with and without the disc). Opening Options
-  and coming back first avoids them (4 of 4). The cause is not known.
-  "Resume game" on the user's save stayed on its loading screen for over
-  a minute, the one time it was tried.
+  Open: "New Game" sometimes goes to the end credits instead of the
+  opening titles (the red hands). It is random: from identical copies of
+  the disk, with the same keys at the same moment, 1 of 4; 7 of 19 over
+  all the runs that did not open Options. Not the save, the time spent
+  in the menu, the disc in the drive or the number of processors. The
+  4 good runs through Options are no proof of a way round. Twice the
+  game hung on a black screen before its menu, its main thread waiting
+  for a job of another thread. "Resume game" on the user's save (made
+  while the credits were showing up) stays black at $0, both times
+  tried. The cause is not known: a race in the game or its copy
+  protection, which this project does not work around.
 
 - **The player's Disc menu scrolls, and there is a Floppy menu**
   (2026-12-22, user). Machine > Disc lists the disc in the drive, the
