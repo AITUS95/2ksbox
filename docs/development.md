@@ -641,12 +641,13 @@ should have is incomplete.
 
 **The Windows 7 / 11 display driver** (`WDDM\`, `WDDM64\`, `WDDMARM\`)
 builds only on Windows. The workflow takes the one published for these
-sources (`scripts/windows-drivers.sh`), else one an earlier run built and
-cached. With neither, it builds one on a Windows machine of GitHub's when
-the box that accepts Microsoft's Enterprise WDK license is ticked (a 13 GB
-download); unticked, the disc comes without those folders and the summary
-says so. The run's `wddm-driver` artifact holds the driver's asset: put
-its `wddm-<hash>.tar.gz` in a folder and
+sources (`scripts/windows-drivers.sh`), else the one an earlier run built, from
+that run's `wddm-<hash>` artifact (kept 90 days, renewed by every run that
+uses it). With neither, it builds one on a Windows machine of GitHub's
+when the box that accepts Microsoft's Enterprise WDK license is ticked (35
+minutes, 30 of them a 13 GB download); unticked, the disc comes without
+those folders and the summary says so. That artifact holds the driver's
+asset: put its `wddm-<hash>.tar.gz` in a folder and
 `WINDOWS_DRIVERS_FROM=<folder> scripts/build.sh guest` makes the same disc
 here.
 

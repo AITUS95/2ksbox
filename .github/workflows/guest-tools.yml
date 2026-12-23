@@ -22,14 +22,15 @@ on:
 
 permissions:
   contents: read
+  actions: read # an earlier run's artifacts
 
 concurrency:
   group: guest-tools-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  # The WDDM driver's asset (scripts/windows-drivers.sh): the jobs and the
-  # cache hand it over here, and `fetch` takes it from here
+  # The WDDM driver's asset (scripts/windows-drivers.sh): the jobs hand it
+  # over here, and `fetch` takes it from here
   WINDOWS_DRIVERS_FROM: prebuilt
 
 jobs:
@@ -45,11 +46,19 @@ jobs:
       - uses: actions/checkout@v7
       - id: key
         run: echo "key=$(scripts/windows-drivers.sh key wddm)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v6
-        with:
-          path: prebuilt
-          key: wddm-${{ steps.key.outputs.key }}
-          enableCrossOsArchive: true
+      # An artifact and not actions/cache, whose entries belong to one
+      # branch and go after a week unused. Only this repository's own runs:
+      # a fork's pull request can upload an artifact of any name.
+      - name: an earlier run's
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: wddm-${{ steps.key.outputs.key }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=100" --jq \
+            '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].id // empty')
+          [ -n "$id" ] || { echo "no run has built $NAME"; exit 0; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/driver.zip"
+          unzip -o "$RUNNER_TEMP/driver.zip" -d prebuilt
       - id: state
         run: |
           state=missing
@@ -61,8 +70,9 @@ jobs:
       - if: steps.state.outputs.state == 'ready'
         uses: actions/upload-artifact@v7
         with:
-          name: wddm-driver
+          name: wddm-${{ steps.key.outputs.key }}
           path: prebuilt/
+          retention-days: 90 # from the last run that used it
           if-no-files-found: error
 
   driver-build:
@@ -91,16 +101,15 @@ jobs:
         env:
           # the link behind "Accept license terms" for Windows 10 2004
           URL: https://go.microsoft.com/fwlink/p/?linkid=2128902
-          SIZE: 13180262400
+          SHA256: 1BD011404CC16C912463FA103CEDC1793F9B55F9977AB355CE98AE89C075D841
         run: |
           $drive = Get-PSDrive -PSProvider FileSystem | Sort-Object Free -Descending | Select-Object -First 1
           $drive | Format-Table Name, Free
           $iso = "$($drive.Name):\ewdk.iso"
           curl.exe -fL --retry 5 --retry-all-errors -sS -o $iso $env:URL
           if ($LASTEXITCODE) { throw "the Enterprise WDK did not download" }
-          $got = (Get-Item $iso).Length
-          if ($got -ne $env:SIZE) { throw "the Enterprise WDK is $got bytes, not $env:SIZE" }
-          (Get-FileHash $iso -Algorithm SHA256).Hash
+          $got = (Get-FileHash $iso -Algorithm SHA256).Hash
+          if ($got -ne $env:SHA256) { throw "the Enterprise WDK is $got, not $env:SHA256" }
           "EWDK_ISO=$iso" >> $env:GITHUB_ENV
       - name: build
         shell: msys2 {0}
@@ -108,15 +117,11 @@ jobs:
       - name: pack
         shell: msys2 {0}
         run: scripts/windows-drivers.sh pack prebuilt wddm
-      - uses: actions/cache/save@v6
-        with:
-          path: prebuilt
-          key: wddm-${{ needs.driver.outputs.key }}
-          enableCrossOsArchive: true
       - uses: actions/upload-artifact@v7
         with:
-          name: wddm-driver
+          name: wddm-${{ needs.driver.outputs.key }}
           path: prebuilt/
+          retention-days: 90
           if-no-files-found: error
 
   guest-tools:
@@ -145,7 +150,7 @@ jobs:
       - if: env.WITH_DRIVER == 'true'
         uses: actions/download-artifact@v8
         with:
-          name: wddm-driver
+          name: wddm-${{ needs.driver.outputs.key }}
           path: prebuilt
       - if: env.WITH_DRIVER == 'true'
         run: scripts/windows-drivers.sh fetch wddm
