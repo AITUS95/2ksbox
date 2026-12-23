@@ -3612,6 +3612,20 @@ for f in infs:
     ok = len(lines) == 1 and lines[0].endswith(f",{v}.0")
     print(f"{f}: {lines[0] if lines else 'no DriverVer'}")
     bad += not ok
+# a WDDM INF names its binaries' hash (build-wrappers.sh): Windows 7 keeps
+# the driver it has when the INF's bytes are the same
+import hashlib
+for f in infs:
+    w = f.split("/")[0]
+    if not w.startswith("WDDM"):
+        continue
+    h = hashlib.sha256()
+    for ext in (".SYS", ".DLL"):
+        for b in sorted(n for n in os.listdir(f"{d}/{w}") if n.startswith("D3DPT") and n.endswith(ext)):
+            h.update(open(f"{d}/{w}/{b}", "rb").read())
+    ok = f"; Build={h.hexdigest()[:16]}" in open(f"{d}/{f}", encoding="latin-1").read().splitlines()
+    print(f"{f}: its binaries' hash {'found' if ok else 'MISSING'}")
+    bad += not ok
 sys.exit(1 if bad else 0)
 PY
 }

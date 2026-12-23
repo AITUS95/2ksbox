@@ -67,6 +67,9 @@ Win98 (`guest-tools/version.sh`; dxdiag's "Main Driver" version is
   driver's compatible-ID match (`0x00fe2006`), so the machine runs on
   basic VGA with no Direct3D until `DRVINST` forces ours
   (`setupapi.dev.log`). The form's note says so.
+  An update needs an INF of its own too: with the same bytes Windows 7
+  keeps the stored package's files and reports success, so
+  `build-wrappers.sh` ends each WDDM INF with its binaries' hash.
 - **`bar64=on`** (Windows 11 on Arm only, track M25) makes VRAM a 64-bit
   BAR 0 (slots 0 and 1) and moves the registers to BAR 2, so the
   firmware can place VRAM above 4 GiB; only the WDDM kernel driver reads

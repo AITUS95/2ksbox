@@ -205,9 +205,13 @@ live in its track doc; fixed things leave this list.
   captions: the game's last pass grades the picture through two
   32x32x32 lookup volumes, and the user-mode driver's `VolBlt` was a stub,
   so they held zeros. Written after the XP driver's `VOLUMEBLT`
-  (`umd_vol_blt`), its copy checked outside Windows only: **the driver has
-  to be rebuilt (the "guest tools" workflow) and the scene seen on
-  Windows 7**; `TESTS\VOLTEST.EXE`'s `UpdateTexture` case is the probe.
+  (`umd_vol_blt`) and built by the "guest tools" workflow: the first
+  cutscenes draw right, 75 frames/s with the 512 MB board. Installing it
+  over the driver of the day before did nothing at first: Windows 7's
+  driver store names a package after its INF's bytes, the two INFs were the
+  same, and SETUP said "Installed" with the old files in place. The disc's
+  WDDM INFs now end with their binaries' hash (`build-wrappers.sh`, the
+  `driver-version` check).
   Found on copies of the user's disk. Open: the user-mode driver ignores a render target's subresource
   (`SetRenderTarget`, "todo ... a level or a face"), which this game
   uses, so what it draws into a cube's other faces or a texture's smaller
