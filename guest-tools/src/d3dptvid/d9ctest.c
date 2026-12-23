@@ -367,6 +367,82 @@ static void draw_with(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, IDirect3DBas
     if (old) IDirect3DSurface9_Release(old);
 }
 
+/* a second stream shorter than the range an indexed draw declares: the
+ * indices name four vertices, the draw says 64, and the colours' buffer has
+ * room for fewer. The cards read only what the indices name (The Godfather
+ * II's hair) */
+static void short_stream(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt)
+{
+    static const D3DVERTEXELEMENT9 el[] = {
+        { 0, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+        { 1, 0, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+        D3DDECL_END()
+    };
+    static const WORD ix[6] = { 0, 1, 2, 2, 1, 3 };
+    static const float one[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    IDirect3DVertexDeclaration9 *decl = NULL;
+    IDirect3DVertexBuffer9 *pos = NULL, *col = NULL;
+    IDirect3DIndexBuffer9 *ib = NULL;
+    IDirect3DSurface9 *old = NULL;
+    void *p;
+    unsigned i;
+    HRESULT hr;
+
+    hr = IDirect3DDevice9_CreateVertexDeclaration(dev, el, &decl);
+    if (SUCCEEDED(hr)) hr = IDirect3DDevice9_CreateVertexBuffer(dev, 64 * 12, D3DUSAGE_WRITEONLY, 0, D3DPOOL_DEFAULT, &pos, NULL);
+    if (SUCCEEDED(hr)) hr = IDirect3DDevice9_CreateVertexBuffer(dev, 4 * 4, D3DUSAGE_WRITEONLY, 0, D3DPOOL_DEFAULT, &col, NULL);
+    if (SUCCEEDED(hr)) hr = IDirect3DDevice9_CreateIndexBuffer(dev, sizeof ix, D3DUSAGE_WRITEONLY, D3DFMT_INDEX16, D3DPOOL_DEFAULT, &ib, NULL);
+    if (SUCCEEDED(hr) && SUCCEEDED(IDirect3DVertexBuffer9_Lock(pos, 0, 0, &p, 0))) {
+        memset(p, 0, 64 * 12);
+        for (i = 0; i < 4; i++) {
+            ((float *)p)[i * 3] = (i & 1) ? 1.0f : -1.0f;
+            ((float *)p)[i * 3 + 1] = (i & 2) ? -1.0f : 1.0f;
+            ((float *)p)[i * 3 + 2] = 0.5f;
+        }
+        IDirect3DVertexBuffer9_Unlock(pos);
+    }
+    if (SUCCEEDED(hr) && SUCCEEDED(IDirect3DVertexBuffer9_Lock(col, 0, 0, &p, 0))) {
+        for (i = 0; i < 4; i++) ((DWORD *)p)[i] = 0xff20c040;
+        IDirect3DVertexBuffer9_Unlock(col);
+    }
+    if (SUCCEEDED(hr) && SUCCEEDED(IDirect3DIndexBuffer9_Lock(ib, 0, 0, &p, 0))) {
+        memcpy(p, ix, sizeof ix);
+        IDirect3DIndexBuffer9_Unlock(ib);
+    }
+    if (SUCCEEDED(hr)) {
+        IDirect3DDevice9_GetRenderTarget(dev, 0, &old);
+        IDirect3DDevice9_SetRenderTarget(dev, 0, rt);
+        IDirect3DDevice9_SetDepthStencilSurface(dev, NULL);
+        IDirect3DDevice9_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0xff800000, 1.0f, 0);
+        IDirect3DDevice9_BeginScene(dev);
+        IDirect3DDevice9_SetTransform(dev, D3DTS_WORLD, (const D3DMATRIX *)one);
+        IDirect3DDevice9_SetTransform(dev, D3DTS_VIEW, (const D3DMATRIX *)one);
+        IDirect3DDevice9_SetTransform(dev, D3DTS_PROJECTION, (const D3DMATRIX *)one);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+        IDirect3DDevice9_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice9_SetTexture(dev, 0, NULL);
+        IDirect3DDevice9_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        IDirect3DDevice9_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+        IDirect3DDevice9_SetVertexDeclaration(dev, decl);
+        IDirect3DDevice9_SetStreamSource(dev, 0, pos, 0, 12);
+        IDirect3DDevice9_SetStreamSource(dev, 1, col, 0, 4);
+        IDirect3DDevice9_SetIndices(dev, ib);
+        hr = IDirect3DDevice9_DrawIndexedPrimitive(dev, D3DPT_TRIANGLELIST, 0, 0, 64, 0, 2);
+        IDirect3DDevice9_EndScene(dev);
+        IDirect3DDevice9_SetStreamSource(dev, 0, NULL, 0, 0);
+        IDirect3DDevice9_SetStreamSource(dev, 1, NULL, 0, 0);
+        IDirect3DDevice9_SetIndices(dev, NULL);
+        IDirect3DDevice9_SetRenderTarget(dev, 0, old);
+        if (old) IDirect3DSurface9_Release(old);
+    }
+    say("a second stream shorter than the draw's range: 0x%08lx\n", hr);
+    expect("its colours", SUCCEEDED(hr) ? texel(dev, rt, 17, 33) : 0, 0xff20c040);
+    if (ib) IDirect3DIndexBuffer9_Release(ib);
+    if (col) IDirect3DVertexBuffer9_Release(col);
+    if (pos) IDirect3DVertexBuffer9_Release(pos);
+    if (decl) IDirect3DVertexDeclaration9_Release(decl);
+}
+
 static void clear_rt(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, DWORD c)
 {
     IDirect3DSurface9 *old = NULL;
@@ -616,6 +692,7 @@ static void blits(IDirect3DDevice9 *dev)
         while (n) IDirect3DTexture9_Release(many[--n]);
     }
 done:
+    if (b) short_stream(dev, b);
     if (ms) IDirect3DSurface9_Release(ms);
     if (a) IDirect3DSurface9_Release(a);
     if (b) IDirect3DSurface9_Release(b);

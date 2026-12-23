@@ -241,7 +241,7 @@ set installed from the guest-tools disc's `WDDMARM\` with
 |---|---|
 | `HKLM\SOFTWARE\2ksbox` `D3D11Trace` / `D3D9Trace` (REG_MULTI_SZ, executable names) | every DDI call of those processes, with each format and multisample answer once (`D11_TRACE_FEW`); their log cap goes from 400 lines to 400,000. Without it a user-mode driver logs only failures, refusals, `todo`s and the process's OpenAdapter line |
 | `HKLM\SOFTWARE\2ksbox` `D3D11Prof` (REG_MULTI_SZ, executable names) | every 5 s, at a present, two lines of where `d3dpt11.dll`'s time goes in those processes: DDI calls, then calls / microseconds / KiB of RenderCb, uploads, maps, unmaps, GetData and PresentCb (TSC cycles; nested: a GetData's flushes are in its time and in RenderCb's) |
-| `D3DPT_DDI_VBCACHE=0` | turns off the buffer cache (on by default since 2026-11-27): the Direct3D 9 decoder draws from host copies of VRAM vertex / index buffers drawn twice unwritten ("A host copy of VRAM buffers"); a line every 5,000 draws counts hits, misses and copies made |
+| `D3DPT_DDI_VBCACHE=0` | turns off the buffer cache (on by default since 2026-11-27): the Direct3D 9 decoder draws from host copies of VRAM vertex / index buffers drawn twice unwritten ("A host copy of VRAM buffers"); a line every 5,000 draws counts hits, misses, copies made and the MiB compared and sampled. `2` compares every draw's whole range, as before 2026-12-23 |
 | `D3DPT_DP2_PROF=1` | the Direct3D 9 decoder's time every 5 s as `key:count:us`: keys 0-255 DP2 commands (200 is `D3DPT_DP2_DRAW8`), 256 + op the records (a DP2 record's time includes its commands) |
 | `HKLM\SOFTWARE\2ksbox` `D3D11Exclude` | processes refused by `d3dpt11.dll` (they fall back to d3d10level9), set by hand; `wddm-install.ps1` removes an earlier install's |
 | `HKLM\SOFTWARE\2ksbox` `D3D11Win7` | processes offered only the Windows 7 interface: an A/B for the 11.1 one |
@@ -2376,3 +2376,17 @@ user-mode line around it go to the DEBUG register a character at a time
 from two CPUs, and come out interleaved. The tool's counts of `destroy`
 lines are low for that reason; the orphan count, from the host, is the
 measure.
+
+**The buffer cache samples what it has found unchanged (2026-12-23).**
+`cache_fresh` compared every draw's whole range with VRAM. The Godfather
+II on XP draws about 3,000 times a frame, nearly all from buffers written
+once: 63 % of the vCPU's time was that `memcmp` (a sampling profiler in
+QEMU), 20 to 27 frames/s. A range found unchanged 4 times since its copy
+was made is now sampled (32 bytes a KiB and the last 32) and compared
+whole every 16th draw. Any write signal starts the count again, and a
+buffer that ever changes with no signal is compared whole from then on.
+What this gives up: the first small unsignalled write to a buffer, between
+the samples, can show up to 15 draws late. In the same scene 60 frames/s,
+the game's cap; over the run 1,445 GiB sampled and 102 GiB compared, plus
+1 GiB of buffers written unsignalled. `win98-winetest` and `win98-dx9`,
+which found the unsignalled writes, have not run on it.

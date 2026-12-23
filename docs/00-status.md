@@ -322,6 +322,33 @@ live in its track doc; fixed things leave this list.
   the user's game starts with both. The driver was not run on Win98,
   which shares the caps.
 
+- **The Godfather II on XP: transparent hair, 20 to 27 frames/s**
+  (2026-12-23, user). The hair: a draw that declares more vertices than
+  its second stream's buffer holds lost that stream, its texture
+  coordinates, and all of it sampled one transparent texel; the driver
+  now takes the range from the indices (doc 15 "More than one vertex
+  stream"). All the hairstyles looked at in the character's menu are
+  right. The guest tools' driver has to be installed again. The frame
+  rate: 63 % of the vCPU compared the buffer cache's copies with VRAM,
+  whole, at every draw; a copy that has been unchanged is now sampled
+  (track M25's log, 2026-12-23). The same scene: 27 to 60 frames/s, the
+  game's cap, with a new executor alone; 42 to 60 from there into play. New cases in `guest-blits` (by
+  hand on an XP copy; it fails on the old driver) and `d3dpt-dp2`. Not
+  run on Win98, which shares the driver's half; the Windows 7 / 11
+  driver sends a short stream and the host still drops it. Confirmed
+  by the user (2026-12-23).
+  Open: "New Game" sometimes goes to the end credits instead of the
+  opening titles (the red hands). It is random: from identical copies of
+  the disk, with the same keys at the same moment, 1 of 4; 7 of 19 over
+  all the runs that did not open Options. Not the save, the time spent
+  in the menu, the disc in the drive or the number of processors. The
+  4 good runs through Options are no proof of a way round. Twice the
+  game hung on a black screen before its menu, its main thread waiting
+  for a job of another thread. "Resume game" on the user's save (made
+  while the credits were showing up) stays black at $0, both times
+  tried. The cause is not known: a race in the game or its copy
+  protection, which this project does not work around.
+
 - **The player's Disc menu scrolls, and there is a Floppy menu**
   (2026-12-22, user). Machine > Disc lists the disc in the drive, the
   ones used last (`last_used` in `discs.toml`), then the rest of the
