@@ -356,8 +356,8 @@ live in its track doc; fixed things leave this list.
   sampled compare still read 25 KB a draw. The terrace where play starts:
   33 to 60 frames/s; the opening film 59 at least (was 33); the Don's Map
   scrolls every frame. New executor alone, no SETUP. New cases in
-  `d3dpt-dp2`. The big hall the user named was not reached; not run on
-  Win98; not confirmed by the user yet.
+  `d3dpt-dp2`. Confirmed by the user, the big hall included
+  (2026-12-23). Not run on Win98.
 
 - **XP restarts with a blue flash under Emulation** (2026-12-23, user).
   STOP 0x7E in `sptd.sys` (DAEMON Tools' disc driver), at every start
