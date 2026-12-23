@@ -2215,6 +2215,31 @@ struct Dp2 {
             id = vram_range(u32(q + sizeof h + vb), u32(q + sizeof h + vb + 4), (size_t)h.nindices * isz, "index");
             if (!id) return true;
         }
+        /* an indexed draw may declare more vertices than a stream's buffer
+         * holds: a card reads only what the indices name, so the range
+         * becomes the vertices they use. XP's driver does it (used_verts);
+         * Windows 7's hands over the buffers as they are, and The Godfather
+         * II's hair lost its texture coordinates */
+        if (shader && h.nindices && next) {
+            auto vs = c.vshaders.find(h.fvf);
+            bool over = false;
+            for (uint32_t i = 0; i < next && !over && vs != c.vshaders.end(); i++) {
+                const Ext &e = ext[i];
+                if (e.elems || !(e.flags & D3DPT_DRAW8_VRAM_VB) || !(vs->second.streams & (1u << e.stream))) continue;
+                VramSurf *s = surf_named(x, u32(e.p));
+                uint32_t off = u32(e.p + 4);
+                over = s && (s->d.caps & D3DPT_VS_BUFFER) && off < s->d.width && (uint64_t)h.nverts * e.stride > s->d.width - off;
+            }
+            if (over) {
+                uint32_t lo = UINT32_MAX, hi = 0;
+                for (uint32_t i = 0; i < nv && i < h.nindices; i++) {
+                    uint32_t v = isz == 4 ? u32(id + 4 * (size_t)i) : u16(id + 2 * (size_t)i);
+                    if (v < lo) lo = v;
+                    if (v > hi) hi = v;
+                }
+                if (lo >= h.min_index && lo <= hi && hi - h.min_index < h.nverts) h.nverts = hi - h.min_index + 1;
+            }
+        }
         /* trace: the vertices drawn, stream 0 in the order the draw uses
          * them, as draw-<n>.vtx (one line each: index, then its dwords as
          * floats and hex) next to the draw's picture */

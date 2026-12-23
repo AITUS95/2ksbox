@@ -1435,7 +1435,10 @@ Protocol v10. `MaxStreams` is 16, what the era's T&L parts claim.
   draw without indices, is left out and reads as zeros on the host. The
   Godfather II declares 761 vertices for a hairstyle that uses 685, with
   a shorter buffer of texture coordinates: left out, the hair was
-  transparent.
+  transparent. Windows 7's driver names the buffers with the count as
+  declared, so the executor does the same for a VRAM stream the
+  declaration reads (`draw8`; the `d3dpt-dp2` case "a stream shorter than
+  the vertices declared").
 - **Record.** `D3DPT_DRAW8_STREAMS`. After the indices come a `{count,
   0}` pair and `count` `d3dpt_dp2_draw8_stream` entries (number 1..15
   increasing, stride, its own VRAM flag), each followed by bytes or

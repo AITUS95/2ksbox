@@ -211,7 +211,11 @@ live in its track doc; fixed things leave this list.
   driver store names a package after its INF's bytes, the two INFs were the
   same, and SETUP said "Installed" with the old files in place. The disc's
   WDDM INFs now end with their binaries' hash (`build-wrappers.sh`, the
-  `driver-version` check).
+  `driver-version` check). The hair was transparent as on XP: the
+  Windows 7 driver hands over a stream shorter than the vertices declared,
+  and the executor now takes the range from the indices (doc 15; no guest
+  driver needed). All sixteen hairstyles are right on a copy of the user's
+  disk.
   Found on copies of the user's disk. Open: the user-mode driver ignores a render target's subresource
   (`SetRenderTarget`, "todo ... a level or a face"), which this game
   uses, so what it draws into a cube's other faces or a texture's smaller
