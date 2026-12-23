@@ -11,6 +11,8 @@
 name: guest tools
 
 on:
+  push:
+    branches: [guest-tools]
   workflow_dispatch:
     inputs:
       ewdk_license:
