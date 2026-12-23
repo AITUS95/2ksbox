@@ -1645,7 +1645,9 @@ static HRESULT APIENTRY umd_vol_blt(HANDLE h, CONST D3DDDIARG_VOLUMEBLT *a)
     UMD_DEV *d = (UMD_DEV *)h;
     UMD_RES *dst = (UMD_RES *)a->hDstResource, *src = (UMD_RES *)a->hSrcResource;
     const D3DDDIBOX *b = &a->SrcBox;
-    UINT fmt = (UINT)dst->cr.Format, sfmt = (UINT)src->cr.Format;
+    /* a source with no format of its own is the destination's, as in TEXBLT
+     * (XP's d3d9.dll registers system-memory ones so) */
+    UINT fmt = (UINT)dst->cr.Format, sfmt = src->cr.Format ? (UINT)src->cr.Format : fmt;
     BOOL dxt = umd_is_dxt(fmt);
     UINT texel = umd_row_bytes(fmt, dxt ? 4 : 1);     /* a texel, or a DXT block */
     UINT lv, skip = 0;

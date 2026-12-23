@@ -216,6 +216,9 @@ live in its track doc; fixed things leave this list.
   and the executor now takes the range from the indices (doc 15; no guest
   driver needed). All sixteen hairstyles are right on a copy of the user's
   disk. Confirmed by the user on their machine (2026-12-23).
+  `umd_vol_blt` has since taken a source with no format as the
+  destination's (Codex's review; checked outside Windows only): the next
+  "guest tools" run has to build the driver again.
   Found on copies of the user's disk. Open: the user-mode driver ignores a render target's subresource
   (`SetRenderTarget`, "todo ... a level or a face"), which this game
   uses, so what it draws into a cube's other faces or a texture's smaller
