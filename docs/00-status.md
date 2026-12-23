@@ -215,7 +215,7 @@ live in its track doc; fixed things leave this list.
   Windows 7 driver hands over a stream shorter than the vertices declared,
   and the executor now takes the range from the indices (doc 15; no guest
   driver needed). All sixteen hairstyles are right on a copy of the user's
-  disk.
+  disk. Confirmed by the user on their machine (2026-12-23).
   Found on copies of the user's disk. Open: the user-mode driver ignores a render target's subresource
   (`SetRenderTarget`, "todo ... a level or a face"), which this game
   uses, so what it draws into a cube's other faces or a texture's smaller
