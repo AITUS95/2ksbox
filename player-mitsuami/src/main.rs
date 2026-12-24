@@ -155,6 +155,8 @@ struct Window_ {
     /// platform keeps and the machine's `--window-state` remembers
     frame: Signal<Option<WindowFrame>>,
     maximized: Signal<bool>,
+    /// View > Performance: the overlay (`player_core::perf`)
+    perf: Signal<bool>,
 }
 
 fn main() {
@@ -245,6 +247,7 @@ fn player_window(guest: bool) -> Window {
         fits: signal(false),
         frame: signal(None),
         maximized: signal(false),
+        perf: signal(guest && player_core::perf::at_start()),
     };
     let title = move || {
         let mut notes = Vec::new();
@@ -288,10 +291,10 @@ fn player_window(guest: bool) -> Window {
         .full_screen(w.full)
         .open(w.open)
         .on_close_request(move || close_request(w))
-        .content(move || content(w))
+        .content(move || content(w, guest))
 }
 
-fn content(w: Window_) -> impl View {
+fn content(w: Window_, guest: bool) -> impl View {
     let ui = inject::<Ui>().expect("a window's content");
     if let Some(CurrentWindow(id)) = inject::<CurrentWindow>() {
         with(|p| p.window = Some((ui.clone(), id)));
@@ -310,7 +313,7 @@ fn content(w: Window_) -> impl View {
     let (discs, tray) = machine.clone().map(discs::Discs::open).unzip();
     let floppy = machine.clone().map(floppy::Floppy::open);
     let shaders = machine.map(shaders::Shaders::open);
-    set_menu(menus(w, discs, floppy, shaders));
+    set_menu(menus(w, guest, discs, floppy, shaders));
     // The wake: everything that follows a publish, on the UI thread.
     let wake = Arc::new(wake::Wake::default());
     {
@@ -379,6 +382,7 @@ fn content(w: Window_) -> impl View {
                 .animates()
                 .then(|| Duration::from_millis(if session.offscreen() { 1 } else { 16 }));
             session.tell_window_size(&gpu, (size.width, size.height), p.scale as f64);
+            gpu.set_overlay_scale(p.scale as f64);
             p.vm = session.vm();
             // the Disc menu follows the tray, whoever moved it
             if let (Some(qmp), Some(tray)) = (session.qmp(), tray.clone()) {
@@ -470,6 +474,7 @@ fn remember_frame(p: &mut Player, ui: &Ui, frame: Option<WindowFrame>, maximized
 /// (`chord`).
 fn menus(
     w: Window_,
+    guest: bool,
     discs: Option<discs::Discs>,
     floppy: Option<floppy::Floppy>,
     shaders: Option<shaders::Shaders>,
@@ -507,6 +512,17 @@ fn menus(
                 })
                 .collect::<Vec<_>>()
         });
+    // Asked of the session each time, and drawn at once: a guest that
+    // draws nothing wakes nobody.
+    effect(move || {
+        let on = w.perf.get();
+        with(|p| {
+            if let Some(meter) = session(p, |s| s.perf()).flatten() {
+                meter.set_on(on);
+                p.render.as_ref().map(Render::draw);
+            }
+        });
+    });
     // A scale chosen is the picture's, whatever the window's size: what
     // overflows the window is cropped. Fit Window to Picture is the way
     // to the window around it.
@@ -583,7 +599,14 @@ fn menus(
                 ),
         )
         .menu(
-            view.item(MenuItem::new("Save Screenshot").shortcut(primary_alt('s')).on_select(|| {
+            view.item(
+                MenuItem::new("Performance")
+                    .bind(w.perf)
+                    .enabled(move || guest)
+                    .shortcut(primary_alt('p')),
+            )
+            .separator()
+            .item(MenuItem::new("Save Screenshot").shortcut(primary_alt('s')).on_select(|| {
                     with(|p| p.render.as_ref().map(Render::screenshot));
                 }))
                 .item(MenuItem::new("Save Screenshot as Shown").shortcut(primary_alt('s').shift()).on_select(|| {
@@ -1104,7 +1127,8 @@ fn relative(w: Window_, dx: f32, dy: f32) {
 /// menus' shortcuts reach the surface: Ctrl+Alt+G lets go of the mouse,
 /// Ctrl+Alt+S shoots the guest's frame (with Shift, the window's),
 /// Ctrl+Alt+K gives the host its shortcuts back, Ctrl+Alt+M switches
-/// Seamless Mouse, Ctrl+Alt+Shift+F is full
+/// Seamless Mouse, Ctrl+Alt+P shows the performance overlay,
+/// Ctrl+Alt+Shift+F is full
 /// screen, Ctrl+Alt+Shift+P pauses, Ctrl+Alt+1 to 4 hold the picture at
 /// that scale and Ctrl+Alt+0 lets it go back to the largest that fits,
 /// Ctrl+Alt+Shift+0 fits the window to the picture, and Ctrl+Alt+Shift+D
@@ -1131,6 +1155,7 @@ fn chord(w: Window_, code: KeyCode, pressed: bool, repeat: bool, m: Modifiers) -
         KeyCode::KeyM if !repeat && w.switchable.get_untracked() => w.seamless.set(!w.seamless.get_untracked()),
         KeyCode::KeyF if m.shift && !repeat => w.full.set(!w.full.get_untracked()),
         KeyCode::KeyP if m.shift && !repeat => toggle_pause(w),
+        KeyCode::KeyP if !repeat => w.perf.set(!w.perf.get_untracked()),
         KeyCode::Digit0 if m.shift && !repeat => fit_window(w),
         KeyCode::Digit0 if !repeat => w.scale.set(None),
         KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 if !m.shift && !repeat => {
@@ -1141,8 +1166,8 @@ fn chord(w: Window_, code: KeyCode, pressed: bool, repeat: bool, m: Modifiers) -
                 _ => 4,
             }))
         }
-        KeyCode::KeyS | KeyCode::KeyK | KeyCode::KeyM => {}
-        KeyCode::KeyF | KeyCode::KeyP if m.shift => {}
+        KeyCode::KeyS | KeyCode::KeyK | KeyCode::KeyM | KeyCode::KeyP => {}
+        KeyCode::KeyF if m.shift => {}
         KeyCode::Digit0 => {}
         KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 if !m.shift => {}
         _ => return false,
