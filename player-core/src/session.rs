@@ -47,6 +47,14 @@ pub struct Session {
     closing: bool,
 }
 
+/// Whether a `-device` argument makes a display whose vertical blank is the
+/// host screen's: `host-vblank=on`, which `d3dpt-vga` with its interrupt
+/// (`irq=on`) has unless it is turned off (doc 15).
+fn follows_host_blank(arg: &str) -> bool {
+    let has = |opt: &str| arg.split(',').any(|o| o == opt);
+    has("host-vblank=on") || (has("d3dpt-vga") && has("irq=on") && !has("host-vblank=off"))
+}
+
 impl Session {
     /// Load the preset into `gpu` and start what `args` asks for. A guest
     /// starts here, its QEMU thread calling `waker` for every published
@@ -129,7 +137,7 @@ impl Session {
         session._audio = audio_out;
         let perf_wake = waker.clone().unwrap_or_else(|| Arc::new(|| {}));
         // a guest whose vertical blank follows the host's screen
-        session.follows_blank = args.qemu.iter().any(|a| a.contains("host-vblank=on"));
+        session.follows_blank = args.qemu.iter().any(|a| follows_host_blank(a));
         let (vm, display, join, qmp) = qemu_vm::start(args.qemu.clone(), audio_cfg, waker, gpu.zero_copy(), gpu.scanout_ring());
         session.qemu_thread = Some(join);
         let meter = display.perf();

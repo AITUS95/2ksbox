@@ -313,7 +313,8 @@ the window's own pixels. No screenshot has it.
 - **The budget line** is the guest's blank, not the host's screen: a
   steady 60 on a 144 Hz screen is no slow game. That is 60 Hz, or the
   rate the player gives a guest whose blank follows the screen
-  (`host-vblank`, M24). Green is within 1.1 budgets, yellow within 2, red
+  (`host-vblank`, M24; `d3dpt-vga` with `irq=on`, Windows 7 and 11, has it
+  by default). Green is within 1.1 budgets, yellow within 2, red
   past that; the top is 3.
 - **CPU** is the busiest virtual CPU's host thread (its id from QMP's
   `query-cpus-fast`): near 100 % under TCG, emulating the CPU is the
