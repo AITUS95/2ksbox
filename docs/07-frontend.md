@@ -613,7 +613,7 @@ The fields, and why each is what it is:
   a submenu of its Machine menu, of the list's context menu and of More.
   It shows the bundle's floppy, and to follow the player's own swaps the
   window's half-second poll reads a running machine's bundle again when
-  its file was written (`Machines::reread_running`), which keeps the
+  its text changed (`Machines::reread_running`), which keeps the
   details' disc, floppy and shader rows right too.
   `launcherx --floppy-menu`; the `floppy` and `floppy-guest` checks.
 - **A game's installer, unpacked on the host** (2026-11-23, user: GOG's

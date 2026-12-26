@@ -22,7 +22,6 @@ use crate::{control, disc_library, library, player, shader_library};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::time::SystemTime;
 
 pub struct Machines {
     /// The machines folder, `None` until one is chosen (`library::dir`):
@@ -45,9 +44,8 @@ struct Running {
     child: Child,
     name: String,
     log_from: Option<u64>,
-    /// When its bundle was last written, as far as `entries` knows
-    /// (`reread_running`).
-    bundle_time: Option<SystemTime>,
+    /// Its bundle's text, as far as `entries` knows (`reread_running`).
+    bundle_text: Option<String>,
 }
 
 /// A machine whose player ended badly, and what the user is told: a
@@ -224,8 +222,8 @@ impl Machines {
         match player::spawn(&machine, &dir.join(library::BUNDLE_FILE), Some(&socket), Some(&shelf)) {
             Ok(child) => {
                 let name = machine.name.clone();
-                let bundle_time = written(&dir);
-                self.running.insert(dir, Running { child, name, log_from, bundle_time });
+                let bundle_text = bundle_text(&dir);
+                self.running.insert(dir, Running { child, name, log_from, bundle_text });
                 Ok(format!("started {}", machine.name))
             }
             Err(e) => Err(format!("{}: {e}", dir.display())),
@@ -239,15 +237,15 @@ impl Machines {
     pub fn reread_running(&mut self) -> bool {
         let mut changed = false;
         for (dir, run) in &mut self.running {
-            let time = written(dir);
-            if time == run.bundle_time {
+            let text = bundle_text(dir);
+            if text == run.bundle_text {
                 continue;
             }
             let Some(entry) = self.entries.iter_mut().find(|e| &e.dir == dir) else { continue };
             // One caught half written is read on the next turn.
             if let Ok(machine) = Machine::load(&dir.join(library::BUNDLE_FILE)) {
                 entry.machine = machine;
-                run.bundle_time = time;
+                run.bundle_text = text;
                 changed = true;
             }
         }
@@ -299,9 +297,10 @@ impl Machines {
     }
 }
 
-/// When the bundle in `dir` was last written.
-fn written(dir: &Path) -> Option<SystemTime> {
-    std::fs::metadata(dir.join(library::BUNDLE_FILE)).and_then(|m| m.modified()).ok()
+/// The bundle in `dir` as it stands: a few hundred bytes, and unlike its
+/// modification time (2 s apart on FAT) it tells any two writes apart.
+fn bundle_text(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(dir.join(library::BUNDLE_FILE)).ok()
 }
 
 /// One group of a machine's details: a page of the machine form, and its
