@@ -1,26 +1,47 @@
-//! The machine's A: drive, as the player's Floppy menu shows it (Machine
-//! > Floppy, beside the Disc menu): the image in it, another one put in,
-//! Eject.
+//! The machine's floppy drive: the Floppy menu, the player's for the
+//! machine it runs and the launcher's for any machine, running or not
+//! (doc 07, "The Floppy menu").
 //!
-//! It is the shelf's one drive (`shelf.rs`) without a shelf: an insert or
-//! an eject writes the machine's bundle (`Machine::floppy`, the wizard's
-//! Floppy field), so the machine also starts with it, and on a running
-//! machine swaps the disk now through its monitor. The guest cannot eject
-//! a floppy by itself, so nothing here follows QEMU's events.
+//! There is no floppy shelf (user, 2026-12-26): a machine names one image
+//! (`Machine::floppy`, the form's own field), and the menu shows that one,
+//! ejects it, or puts another picked file in its place. The player's menu
+//! also lists the floppies used last (user, 2026-12-22), kept for every
+//! machine in `floppies.toml` beside the disc shelf, so the next disk of a
+//! set is one click away. As with the CD
+//! drive (`shelf.rs`), a change swaps the running drive through the
+//! machine's monitor and is written to the bundle, so the drive holds the
+//! same floppy after a restart.
 //!
-//! The floppies used last are kept in `floppies.toml` beside the disc
-//! shelf, for every machine, so the next disk of a set is one click away.
+//! A guest cannot eject a floppy, and QEMU reports no tray event for a
+//! drive that has no tray, so the bundle's file is all a front end needs
+//! to follow.
 
 use crate::bundle::Machine;
-use crate::control;
+use crate::control::{self, Control};
 use crate::disc_library::{self, DiscLibrary};
 use crate::shelf::MenuDisc;
 use std::path::{Path, PathBuf};
 
-/// The biggest floppy there is (2.88 MB). The drive writes to its image,
-/// so a file that cannot be one (a disc, a hard disk) is refused rather
-/// than handed to the guest.
-const MAX_IMAGE: u64 = 2_949_120;
+/// The menu's title, its items, its dialog's title and the headline over
+/// a change that failed.
+pub const MENU: &str = "Floppy";
+pub const EJECT_ITEM: &str = "Eject";
+pub const INSERT_ITEM: &str = "Insert Floppy Image…";
+pub const PICK_TITLE: &str = "Insert a floppy image";
+pub const FAILED: &str = "The floppy was not changed";
+
+/// The menu's line for a drive holding `image`: the file's name.
+pub fn menu_label(image: Option<&Path>) -> String {
+    match image {
+        Some(path) => path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
+        None => "No floppy in the drive.".to_owned(),
+    }
+}
+
+/// The biggest floppy QEMU knows (its 3.84 MB format). The drive writes to
+/// its image, so a file that cannot be one (a disc, a hard disk) is refused
+/// rather than handed to the guest.
+const MAX_IMAGE: u64 = 7680 * 512;
 
 /// How many floppies are remembered: a big set of install disks.
 const MAX_RECENT: usize = 30;
@@ -30,89 +51,65 @@ pub fn recent_path() -> PathBuf {
     disc_library::default_path().with_file_name("floppies.toml")
 }
 
-/// Whether the guest may write to `image`: a file the host cannot write
-/// goes in write-protected, where QEMU would refuse to open it otherwise.
-pub fn writable(image: &Path) -> bool {
-    std::fs::OpenOptions::new().write(true).open(image).is_ok()
-}
-
 #[derive(Clone, Default, PartialEq)]
-pub struct FloppyDrive {
+pub struct Floppy {
     bundle_path: PathBuf,
-    /// The machine has an A: drive (Windows 11's has none).
-    present: bool,
-    image: Option<PathBuf>,
+    /// The floppy in the drive: what the running machine holds, or what a
+    /// stopped one starts with.
+    drive: Option<PathBuf>,
     /// The floppies used last, the latest first.
     recent: Vec<PathBuf>,
-    running: bool,
     error: Option<String>,
 }
 
-impl FloppyDrive {
-    /// The drive of the machine at `bundle_path`: what the running machine
-    /// holds, or what a stopped one starts with.
-    pub fn open(bundle_path: PathBuf) -> FloppyDrive {
-        let machine = match Machine::load(&bundle_path) {
-            Ok(m) => m,
-            Err(e) => {
-                let error = Some(format!("{}: {e}", bundle_path.display()));
-                return FloppyDrive { bundle_path, error, ..Default::default() };
-            }
-        };
-        let mut drive = FloppyDrive {
-            bundle_path,
-            present: machine.has_floppy_drive(),
-            image: machine.floppy,
-            ..Default::default()
-        };
+impl Floppy {
+    /// The drive of the machine at `bundle_path`.
+    pub fn open(bundle_path: &Path) -> Floppy {
+        let mut floppy = Floppy { bundle_path: bundle_path.to_path_buf(), ..Floppy::default() };
+        match Machine::load(bundle_path) {
+            Ok(machine) => floppy.drive = machine.floppy,
+            Err(e) => floppy.error = Some(format!("{}: {e}", bundle_path.display())),
+        }
+        // A machine that does not answer is stopped or busy: the bundle's
+        // floppy then stands, which every change here writes too.
+        if let Ok(live) = Control::connect_poll(&floppy.socket()).and_then(|mut c| c.floppy_medium()) {
+            floppy.drive = live;
+        }
         match DiscLibrary::load(&recent_path()) {
-            Ok(library) => drive.recent = library.recent().iter().map(|d| d.path.clone()).collect(),
+            Ok(library) => floppy.recent = library.recent().iter().map(|d| d.path.clone()).collect(),
             Err(e) => eprintln!("[floppy] {}: {e}", recent_path().display()),
         }
-        if drive.present {
-            match control::Control::connect_poll(&drive.socket()).and_then(|mut c| c.floppy_medium()) {
-                Ok(image) => {
-                    drive.image = image;
-                    drive.running = true;
-                }
-                // Nobody there is a stopped machine. One that is there
-                // and does not answer is busy: still running, so a change
-                // reaches it or fails, and is never only the bundle's.
-                Err(e) => drive.running = e == control::TIMED_OUT,
-            }
-        }
-        drive
+        floppy
     }
 
-    fn socket(&self) -> PathBuf {
-        control::socket_path(self.bundle_path.parent().unwrap_or(Path::new("")))
+    /// Whether the machine at `bundle_path` has a floppy drive to show a
+    /// menu for.
+    pub fn applies(bundle_path: &Path) -> bool {
+        Machine::load(bundle_path).is_ok_and(|m| m.family.has_floppy())
     }
 
-    pub fn present(&self) -> bool {
-        self.present
+    /// Whether the player's menu offers Insert Floppy Image…: where the player can
+    /// open a file dialog, as for discs.
+    pub fn menu_can_pick() -> bool {
+        crate::shelf::Shelf::menu_can_pick()
     }
 
-    pub fn running(&self) -> bool {
-        self.running
+    pub fn drive(&self) -> Option<&Path> {
+        self.drive.as_deref()
     }
 
-    pub fn image(&self) -> Option<&Path> {
-        self.image.as_deref()
+    /// The menu's line for the drive.
+    pub fn menu_label(&self) -> String {
+        menu_label(self.drive())
     }
 
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    /// The menu's rows: the floppy in the drive, then the ones used last.
+    /// The player's menu rows: the floppy in the drive, then the ones used
+    /// last.
     pub fn menu(&self) -> Vec<MenuDisc> {
-        let others = self.recent.iter().map(PathBuf::as_path).filter(|p| Some(*p) != self.image());
-        let row = |path: &Path, in_drive| MenuDisc {
-            label: disc_library::default_label(path),
-            path: path.to_path_buf(),
-            in_drive,
-        };
-        self.image().map(|p| row(p, true)).into_iter().chain(others.map(|p| row(p, false))).collect()
+        let others = self.recent.iter().map(PathBuf::as_path).filter(|p| Some(*p) != self.drive());
+        let row =
+            |path: &Path, in_drive| MenuDisc { label: menu_label(Some(path)), path: path.to_path_buf(), in_drive };
+        self.drive().map(|p| row(p, true)).into_iter().chain(others.map(|p| row(p, false))).collect()
     }
 
     /// Whether Clear Recent Floppies has anything to take away.
@@ -138,58 +135,115 @@ impl FloppyDrive {
         Ok(())
     }
 
+    /// Put `image` in the drive, now and at the next start.
     pub fn insert(&mut self, image: &Path) {
-        self.error = match std::fs::metadata(image) {
-            Ok(m) if m.is_file() && (1..=MAX_IMAGE).contains(&m.len()) => None,
-            Ok(_) => Some(format!("{} is not a floppy image (2.88 MB at most).", image.display())),
-            Err(e) => Some(format!("{}: {e}", image.display())),
-        };
-        if self.error.is_none() {
-            self.change(Some(image.to_path_buf()));
-        }
+        self.change(Some(image));
     }
 
+    /// Empty the drive, now and at the next start.
     pub fn eject(&mut self) {
         self.change(None);
     }
 
-    /// The running machine first: an image QEMU refuses must not be what
-    /// the machine starts with.
-    fn change(&mut self, image: Option<PathBuf>) {
-        let result = self.change_live(image.as_deref()).and_then(|()| {
-            // Read again: the wizard may have saved the bundle meanwhile.
-            let mut machine = Machine::load(&self.bundle_path).map_err(|e| e.to_string())?;
-            machine.floppy = image.clone();
-            machine.save(&self.bundle_path).map_err(|e| e.to_string())
-        });
-        match result {
-            Ok(()) => {
-                // The new one, then the one it replaces, then the others.
-                let before = std::mem::replace(&mut self.image, image.clone());
-                let mut recent: Vec<PathBuf> = Vec::new();
-                for path in image.into_iter().chain(before).chain(self.recent.clone()) {
-                    if !recent.contains(&path) {
-                        recent.push(path);
-                    }
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    fn change(&mut self, image: Option<&Path>) {
+        let before = self.drive.clone();
+        if let Err(e) = self.try_change(image) {
+            // what the drive holds after a change that failed part way
+            *self = Floppy::open(&self.bundle_path);
+            self.error = Some(e);
+        } else {
+            // The new one, then the one it replaces, then the others.
+            let mut recent: Vec<PathBuf> = Vec::new();
+            for path in self.drive.clone().into_iter().chain(before).chain(self.recent.clone()) {
+                if !recent.contains(&path) {
+                    recent.push(path);
                 }
-                recent.truncate(MAX_RECENT);
-                self.error = self.save_recent(recent).err();
             }
-            Err(e) => self.error = Some(e),
+            recent.truncate(MAX_RECENT);
+            self.error = self.save_recent(recent).err();
         }
     }
 
-    fn change_live(&self, image: Option<&Path>) -> Result<(), String> {
-        if !self.present {
-            return Err("This machine has no floppy drive.".into());
+    fn try_change(&mut self, image: Option<&Path>) -> Result<(), String> {
+        if let Some(image) = image {
+            let file = std::fs::metadata(crate::grants::reach(image)).map_err(|e| format!("{}: {e}", image.display()))?;
+            if !file.is_file() || !(1..=MAX_IMAGE).contains(&file.len()) {
+                return Err(format!("{} is not a floppy image (3.84 MB at most).", image.display()));
+            }
         }
-        if !self.running {
-            return Ok(());
+        match Control::connect(&self.socket()) {
+            Ok(mut c) => match image {
+                Some(image) => c.insert_floppy(image)?,
+                None => c.eject_floppy()?,
+            },
+            // busy, not stopped: writing only the bundle would show a
+            // floppy the guest does not have
+            Err(e) if e == control::TIMED_OUT => return Err(e),
+            Err(_) => {}
         }
-        let mut monitor = control::Control::connect(&self.socket())?;
-        match image {
-            Some(image) => monitor.insert_floppy(image),
-            None => monitor.eject_floppy(),
+        self.drive = image.map(Path::to_path_buf);
+        // Read again rather than kept from `open`: the form may have saved
+        // the bundle since, and only the floppy is this menu's to change.
+        let mut machine = Machine::load(&self.bundle_path).map_err(|e| e.to_string())?;
+        machine.floppy = self.drive.clone();
+        machine.save(&self.bundle_path).map_err(|e| e.to_string())
+    }
+
+    fn socket(&self) -> PathBuf {
+        control::socket_path(self.bundle_path.parent().unwrap_or(Path::new("")))
+    }
+}
+
+/// Whether `image` is there and this user cannot write it, which makes it
+/// a write-protected floppy.
+pub(crate) fn write_protected(image: &Path) -> bool {
+    image.is_file() && std::fs::OpenOptions::new().write(true).open(image).is_err()
+}
+
+/// The two sizes of floppy drive. QEMU picks one when the machine starts,
+/// from the image then in the drive (3.5-inch with none), and keeps it.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Size {
+    Inch35,
+    Inch525,
+}
+
+impl Size {
+    /// The drive's, from its `drive-type` property.
+    pub(crate) fn of_drive(drive_type: &str) -> Option<Size> {
+        match drive_type {
+            "144" | "288" => Some(Size::Inch35),
+            "120" => Some(Size::Inch525),
+            _ => None,
+        }
+    }
+
+    /// The image's, from its length, where only one of the drives reads
+    /// that length right (QEMU's `fd_formats`, `hw/block/fdc.c`). The
+    /// other would read it with a wrong geometry, and write it so.
+    pub(crate) fn of_image(bytes: u64) -> Option<Size> {
+        if bytes % 512 != 0 {
+            return None;
+        }
+        match bytes / 512 {
+            // 160, 180, 320 and 360 KB and 1.2 MB, with their odd formats
+            320 | 360 | 640 | 720 | 820 | 840 | 1760 | 2400 | 2952 | 2988 => Some(Size::Inch525),
+            // 1.68 MB (Microsoft's setup disks), 2.88 MB and the like
+            1600 | 1640 | 1660 | 2080 | 2240 | 3360 | 3444 | 3486 | 3520 | 3680 | 3840 | 5760 | 6240 | 6400 | 7040
+            | 7680 => Some(Size::Inch35),
+            // 720 KB, 1.44 MB and 1.6 MB are formats of both
+            _ => None,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Size::Inch35 => "3.5-inch",
+            Size::Inch525 => "5.25-inch",
         }
     }
 }

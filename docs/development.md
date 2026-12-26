@@ -249,6 +249,9 @@ player-mitsuami [--shader <preset.slangp>] [--shader-params <k=v,...>]
   1920x1440 Windows 11 screen.
 - `PLAYER_REFRESH_LOG=1` prints a frame counter every 100 guest frames:
   is the guest drawing at all.
+- `QEMU_EMBED_SAVE_MS=<ms>` is how often what the guest wrote is flushed
+  to its disk images (5000; 0 for never, doc 11 "A QEMU that does not shut
+  down").
 - `PLAYER_LATENCY=1` prints publish→present latency percentiles every
   240 guest frames.
 - `PLAYER_PERF=1` starts with the performance overlay on (View >
@@ -325,7 +328,8 @@ Ctrl (⌥⌘G, ⌥⇧⌘P, ⌥⇧⌘D for Ctrl+Alt+Del; the title's notes say th
 the platform's way). The menus: Machine (Send Ctrl+Alt+Del, Send Shortcuts to Guest, Release Mouse,
 Pause, Reset, Power Button, Close; Disc, when the launcher named the
 machine (`--machine`): the shelf with the drive's disc checked, Eject,
-Insert Disc Image…, Insert Folder as Disc…, doc 07; View: Full Screen,
+Insert Disc Image…, Insert Folder as Disc…, doc 07; Floppy beside it,
+on a machine with that drive: its image, Eject, Insert Floppy Image…; View: Full Screen,
 Scale (Largest
 That Fits, ⌥⌘0; 1x to 4x, ⌥⌘1 to ⌥⌘4), Shader (the machine's profile, a
 swap, when the launcher named it), Fit Window to Picture (⌥⇧⌘0),
@@ -575,7 +579,7 @@ The toolkit-free debug verbs (`launcher_core::cli`: `--print-args`,
 variables, made before a hand-run QEMU starts it), `--new`, `--discs`,
 `--unpack-installer [--plan] <setup.exe>` (the shelf's Game installer…),
 `--disc-menu <machine.toml> [add <disc> | installer <setup.exe> | clear]` (the
-player's Disc menu), `--floppy <machine.toml> [insert <image>|eject|clear]`
+player's Disc menu), `--floppy-menu <machine.toml> [insert <image>|eject|recent|clear]`
 (its Floppy menu),
 `--host-check`, `--paths`, `--diagnose`, `--wizard-edit`, …) answer
 identically from `launcher-mitsuami` and from `launcherx`, a binary

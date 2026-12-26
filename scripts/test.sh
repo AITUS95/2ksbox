@@ -702,12 +702,12 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
   [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "checked:game 1 -:zork " ] || { echo "the Disc menu after a clear and an insert: $o"; rc=1; }
   $LAUNCHERX --drive "$bundle" insert "$dir/zork.iso" >/dev/null
   cp "$dir/discs.kept" "$dir/discs.toml"
-  # The floppy (the player's Floppy menu): on a stopped machine the bundle's.
+  # The floppies used last (the player's Floppy menu; the drive itself is
+  # `floppy`'s): the latest first, a file too big for a floppy refused.
+  fm() { $LAUNCHERX --floppy-menu "$bundle" "$@" 2>&1; }
   truncate -s 1440K "$dir/boot.img" "$dir/disk2.img"; chmod a-w "$dir/disk2.img"; truncate -s 4M "$dir/big.img"
-  o="$($LAUNCHERX --floppy "$bundle" insert "$dir/boot.img" 2>&1)" || { echo "--floppy insert failed: $o"; rc=1; }
-  grep -q $'^checked\tboot\t' <<<"$o" || { echo "the floppy after insert: $o"; rc=1; }
-  $LAUNCHERX --print-args "$bundle" | grep -q "boot.img,if=floppy,index=0,format=raw " || { echo "the machine does not start with the floppy"; rc=1; }
-  o="$($LAUNCHERX --floppy "$bundle" insert "$dir/big.img" 2>&1)" && { echo "a 4 MB file went in the floppy drive"; rc=1; }
+  o="$(fm insert "$dir/boot.img")" || { echo "--floppy-menu insert failed: $o"; rc=1; }
+  o="$(fm insert "$dir/big.img")" && { echo "a 4 MB file went in the floppy drive"; rc=1; }
   # Running: the card is the tray, read from the monitor. A paused QEMU
   # with the machine's CD drive stands in for the player.
   if [ -x $QSYS ]; then
@@ -718,23 +718,14 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
       -drive if=floppy,index=0 \
       -qmp "unix:$sock,server=on,wait=off" >"$dir/qemu.log" 2>&1 & qpid=$!
     for i in $(seq 100); do [ -S "$sock" ] && break; sleep 0.05; done
-    # The running floppy drive: empty here whatever the bundle says; a
-    # write-protected image goes in, now and at the next start; Eject.
-    o="$($LAUNCHERX --floppy "$bundle" 2>&1)"
-    [ "$(cut -f1,2 <<<"$o" | tr '\t\n' ': ')" = "running:true present:true -:boot " ] || { echo "the running floppy drive: $o"; rc=1; }
-    $LAUNCHERX --floppy "$bundle" insert "$dir/boot.img" >/dev/null 2>&1 || { echo "a live floppy insert failed"; rc=1; }
-    $LAUNCHERX --floppy "$bundle" insert "$dir/disk2.img" >/dev/null 2>&1 || { echo "a live swap to a read-only floppy failed"; rc=1; }
-    o="$($LAUNCHERX --floppy "$bundle" 2>&1)"
-    [ "$(tail -n +3 <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "checked:disk2 -:boot " ] || { echo "the drive after a live swap: $o"; rc=1; }
-    $LAUNCHERX --print-args "$bundle" | grep -q "disk2.img,if=floppy,index=0,format=raw,readonly=on " || { echo "a live insert did not set the start's floppy"; rc=1; }
-    $LAUNCHERX --floppy "$bundle" eject >/dev/null 2>&1 || { echo "a live floppy eject failed"; rc=1; }
-    # Eject keeps the floppies used last, the latest first; Clear Recent
-    # Floppies forgets them.
-    o="$($LAUNCHERX --floppy "$bundle" 2>&1)"
-    [ "$(tail -n +3 <<<"$o" | cut -f1,2 | tr '\t\n' ': ')" = "-:disk2 -:boot " ] || { echo "the floppies after Eject: $o"; rc=1; }
-    o="$($LAUNCHERX --floppy "$bundle" clear 2>&1)"
-    [ "$(wc -l <<<"$o")" = 2 ] || { echo "the floppies after Clear Recent Floppies: $o"; rc=1; }
-    $LAUNCHERX --print-args "$bundle" | grep -q "if=floppy" && { echo "the machine still starts with the ejected floppy"; rc=1; }
+    o="$(fm recent)"; [ "$o" = $'-\tNo floppy in the drive.\nrecent\tboot.img' ] || { echo "the running floppy drive: $o"; rc=1; }
+    fm insert "$dir/boot.img" >/dev/null || { echo "a live floppy insert failed"; rc=1; }
+    fm insert "$dir/disk2.img" >/dev/null || { echo "a live swap to a read-only floppy failed"; rc=1; }
+    o="$(fm recent)"; [ "$o" = $'checked\tdisk2.img\nrecent\tboot.img' ] || { echo "the floppies after a live swap: $o"; rc=1; }
+    fm eject >/dev/null || { echo "a live floppy eject failed"; rc=1; }
+    # Eject keeps the floppies used last; Clear Recent Floppies forgets them.
+    o="$(fm recent)"; [ "$o" = $'-\tNo floppy in the drive.\nrecent\tdisk2.img\nrecent\tboot.img' ] || { echo "the floppies after Eject: $o"; rc=1; }
+    o="$(fm clear)"; [ "$o" = $'-\tNo floppy in the drive.' ] || { echo "the floppies after Clear Recent Floppies: $o"; rc=1; }
     o="$($LAUNCHERX --drive "$bundle" 2>&1)"
     grep -qx $'running\ttrue' <<<"$o" || { echo "a running machine reads as stopped: $o"; rc=1; }
     grep -q $'^drive\tdisc\tzork\t' <<<"$o" || { echo "the running card: $o"; rc=1; }
@@ -759,12 +750,56 @@ drive_check() { # the shelf's one drive: the boot disc when stopped, the tray wh
     # A machine too busy to answer is not a stopped one: the insert fails
     # and the bundle keeps what it had (10 s, the monitor's timeout).
     kill -STOP "$qpid"
-    timeout 30 $LAUNCHERX --floppy "$bundle" insert "$dir/boot.img" >/dev/null 2>&1 && { echo "a busy machine's floppy changed for the next start only"; rc=1; }
+    timeout 30 $LAUNCHERX --floppy-menu "$bundle" insert "$dir/boot.img" >/dev/null 2>&1 && { echo "a busy machine's floppy changed for the next start only"; rc=1; }
     grep -q '^floppy' "$bundle" && { echo "a failed floppy insert was written to the bundle"; rc=1; }
     kill -CONT "$qpid"
     kill "$qpid" 2>/dev/null; wait "$qpid" 2>/dev/null
   else
     echo "  (no $QSYS: the running card is not checked)"
+  fi
+  return $rc
+}
+floppy_check() { # the player's Floppy menu: the machine's A: drive, stopped and running
+  local rc=0 dir="$OUT/floppy" bundle w11 o sock qpid i
+  [ -d "$dir" ] && chmod -R u+w "$dir"
+  rm -rf "$dir"; mkdir -p "$dir/library"
+  export LAUNCHER_LIBRARY_DIR="$dir/library" LAUNCHER_DISC_LIBRARY="$dir/discs.toml"
+  : >"$dir/disk.qcow2"
+  truncate -s 1474560 "$dir/one.img" "$dir/two, b.img" "$dir/locked.img"
+  truncate -s 368640 "$dir/old360.img"
+  chmod a-w "$dir/locked.img"
+  bundle="$($LAUNCHERX --new dos Floppy "$dir/disk.qcow2")" || { echo "--new failed"; return 1; }
+  menu() { $LAUNCHERX --floppy-menu "$bundle" "$@" 2>&1; }
+  details() { $LAUNCHERX --machine-details "$bundle" | grep $'^Storage\tFloppy\t'; }
+  # Windows 11's machine has no floppy drive, so its player has no menu.
+  w11="$($LAUNCHERX --new win11 Eleven "$dir/disk.qcow2")" || { echo "--new win11 failed"; return 1; }
+  [ "$($LAUNCHERX --floppy-menu "$w11")" = "(no floppy drive)" ] || { echo "Windows 11 has a Floppy menu"; rc=1; }
+  # Stopped: the bundle's floppy.
+  o="$(menu)"; [ "$o" = $'-\tNo floppy in the drive.' ] || { echo "an empty drive: $o"; rc=1; }
+  o="$(menu insert "$dir/one.img")"; [ "$o" = $'checked\tone.img' ] || { echo "after insert: $o"; rc=1; }
+  grep -q 'one\.img$' <<<"$(details)" || { echo "the bundle has not got it: $(details)"; rc=1; }
+  # Running, started with an empty drive: a paused QEMU stands in.
+  if [ -x $QSYS ]; then
+    sock="$($LAUNCHERX --qmp-socket "$bundle")"
+    mkdir -p "$(dirname "$sock")"; rm -f "$sock"
+    $QSYS -machine pc -S -display none -qmp "unix:$sock,server=on,wait=off" >"$dir/qemu.log" 2>&1 & qpid=$!
+    for i in $(seq 100); do [ -S "$sock" ] && break; sleep 0.05; done
+    o="$(menu)"; [ "$o" = $'-\tNo floppy in the drive.' ] || { echo "the running drive is empty, the menu says: $o"; rc=1; }
+    o="$(menu insert "$dir/locked.img")"; [ "$o" = $'checked\tlocked.img' ] || { echo "a write-protected image: $o"; rc=1; }
+    o="$(menu insert "$dir/two, b.img")"; [ "$o" = $'checked\ttwo, b.img' ] || { echo "a live swap: $o"; rc=1; }
+    # the same one again: its file changed on the host
+    o="$(menu insert "$dir/two, b.img")"; [ "$o" = $'checked\ttwo, b.img' ] || { echo "the same floppy again: $o"; rc=1; }
+    grep -q 'two, b\.img$' <<<"$(details)" || { echo "a live swap did not reach the bundle: $(details)"; rc=1; }
+    # A 5.25-inch image in the 3.5-inch drive is refused, the floppy kept.
+    o="$(menu insert "$dir/old360.img")" && { echo "a 360 KB floppy went in a 3.5-inch drive: $o"; rc=1; }
+    case "$o" in *"5.25-inch floppy"*"3.5-inch drive"*) ;; *) echo "the refusal: $o"; rc=1;; esac
+    o="$(menu insert "$dir/missing.img")" && { echo "a missing image went in: $o"; rc=1; }
+    o="$(menu)"; [ "$o" = $'checked\ttwo, b.img' ] || { echo "after two refusals: $o"; rc=1; }
+    o="$(menu eject)"; [ "$o" = $'-\tNo floppy in the drive.' ] || { echo "after a live eject: $o"; rc=1; }
+    grep -q 'img$' <<<"$(details)" && { echo "a live eject left it in the bundle: $(details)"; rc=1; }
+    kill "$qpid" 2>/dev/null; wait "$qpid" 2>/dev/null
+  else
+    echo "  (no $QSYS: the running drive is not checked)"
   fi
   return $rc
 }
@@ -897,6 +932,17 @@ vram_check() { # the 512 MiB board (Machine::vram_512): XP and Windows 7 on our 
   edit "$w98" vram512 || { echo "--wizard-edit win98 failed"; return 1; }
   case "$(dev "$w98")" in *vgamem_mb*) echo "Windows 98 has $(dev "$w98")"; rc=1;; esac
   grep -q '^vram_512' "$w98" && { echo "Windows 98's bundle has vram_512"; rc=1; }
+  return $rc
+}
+
+nvidiaid_check() { # -global d3dpt-vga.nvidia-id=on: PCI vendor 10de, our device 3d00 (doc 15); off by default
+  local rc=0 o
+  pci() { printf 'info pci\nquit\n' | timeout 60 $QSYS_PIPE -machine pc -nodefaults -display none -S \
+            -monitor stdio -serial none "$@" 2>&1 | grep -o 'VGA controller: PCI device [0-9a-f:]*'; }
+  o="$(pci -device d3dpt-vga)"
+  [ "$o" = "VGA controller: PCI device 1234:3d00" ] || { echo "default: '$o'"; rc=1; }
+  o="$(pci -global d3dpt-vga.nvidia-id=on -device d3dpt-vga)"
+  [ "$o" = "VGA controller: PCI device 10de:3d00" ] || { echo "-global d3dpt-vga.nvidia-id=on: '$o'"; rc=1; }
   return $rc
 }
 
@@ -2283,6 +2329,24 @@ music_check() { # the two pickers, and then the devices actually sounding
   case "$args" in *"synth=mt32,romdir=$dir/roms"*) ;; *) echo "98: the MT-32's ROM directory did not reach the device"; echo "$args"; rc=1;; esac
   $LAUNCHERX --music "$bundle" - gm >/dev/null || { echo "--music gm failed"; rc=1; }
 
+  # The PC speaker (doc 20 §5.4): heard on every era family, and a bundle
+  # with no field for it is one of those; silent when unplugged, and never
+  # on Windows 7's machine.
+  for f in win98 dos xp other; do
+    args="$($LAUNCHERX --print-args "$dir/library/music-$f/machine.toml")"
+    case "$args" in *"-machine pcspk-audiodev=embed0"*) ;; *) echo "$f: the PC speaker is not connected"; echo "$args"; rc=1;; esac
+  done
+  bundle="$dir/library/music-dos/machine.toml"
+  $LAUNCHERX --music "$bundle" - - - - nospeaker | grep -q $'^speaker\toff$' || { echo "--music nospeaker failed"; rc=1; }
+  args="$($LAUNCHERX --print-args "$bundle")"
+  case "$args" in *pcspk*) echo "dos: the PC speaker survived being turned off"; echo "$args"; rc=1;; esac
+  grep -v '^pc_speaker' "$bundle" >"$bundle.old" && mv "$bundle.old" "$bundle"
+  args="$($LAUNCHERX --print-args "$bundle")"
+  case "$args" in *pcspk-audiodev=embed0*) ;; *) echo "dos: a bundle from before the field has no PC speaker"; echo "$args"; rc=1;; esac
+  bundle="$($LAUNCHERX --new win7 music-win7 "$dir/disk.qcow2")" || { echo "--new win7 failed"; rc=1; }
+  args="$($LAUNCHERX --print-args "$bundle")"
+  case "$args" in *pcspk*) echo "win7: has a PC speaker nothing plays on"; echo "$args"; rc=1;; esac
+
   if [ ! -x $QSYS ] || [ ! -x $QIMG ]; then
     echo "  (no build/qemu: the command lines were checked but not run)"
     return $rc
@@ -2319,6 +2383,13 @@ music_check() { # the two pickers, and then the devices actually sounding
         -audiodev "wav,id=w,path=$dir/midi.wav" \
         -device "mpu401,audiodev=w,synth=gm,soundfont=$PWD/soundfonts/TimGM6mb.sf2" >/dev/null 2>&1
   $SYNTHX wavtone "$dir/midi.wav" 440 || rc=1
+  # The PC speaker: channel 2 as a square wave of 1193182 / 2712 Hz.
+  # After the BIOS, which times its own start on the same channel.
+  rm -f "$dir/spk.wav"
+  { sleep 1; port_write 0x43 0xb6; port_write 0x42 0x98; port_write 0x42 0x0a; port_write 0x61 0x03; sleep 2; echo quit; } \
+    | timeout 60 $QSYS_PIPE -display none -monitor stdio \
+        -audiodev "wav,id=w,path=$dir/spk.wav" -machine pcspk-audiodev=w >/dev/null 2>&1
+  $SYNTHX wavtone "$dir/spk.wav" 440 || rc=1
   # And the interrupt the MIDI port must *not* raise (doc 20 §5.1). A
   # real MPU-401's line is IRQ 2/9. QEMU's PIIX4 puts the ACPI SCI on
   # IRQ 9, and an ACPI Windows 98 owns it, so the ACK a driver's reset
@@ -3122,15 +3193,17 @@ host_stage() {
     run_check dirshelf dirshelf.log dirshelf_check || true
     run_check shelforder shelforder.log shelforder_check || true
     run_check drive drive.log drive_check || true
+    run_check floppy floppy.log floppy_check || true
     run_check machine-details machine-details.log machinedetails_check || true
     run_check cpus cpus.log cpus_check || true
     run_check vram vram.log vram_check || true
+    run_check nvidia-id nvidia-id.log nvidiaid_check || true
     run_check installer installer.log installer_check || true
     if command -v bwrap >/dev/null; then
       run_check accel-choices accel-choices.log accelchoices_check || true
     else skip accel-choices "needs bwrap, for a /dev with no /dev/kvm"; fi
   else
-    skip dirshelf "needs $LAUNCHERX"; skip shelforder "needs $LAUNCHERX"
+    skip dirshelf "needs $LAUNCHERX"; skip shelforder "needs $LAUNCHERX"; skip floppy "needs $LAUNCHERX"
     skip machine-details "needs $LAUNCHERX"; skip accel-choices "needs $LAUNCHERX"
     skip cpus "needs $LAUNCHERX"; skip installer "needs $LAUNCHERX"
   fi
@@ -3639,6 +3712,8 @@ PY
 
 guest_stage() {
   log "guest stage"
+  local SPK_PLAYER=player-mitsuami/target/release/player-mitsuami
+  [ "$OS" = Windows ] && SPK_PLAYER=$SPK_PLAYER.exe
   run_check driver-version driver-version.log driver_version_check || true
   local img="${WINXP_IMG:-$HOME/vms/winxp.qcow2}"
   # Windows: a launcher machine of the user's (only read, through an overlay)
@@ -3664,7 +3739,20 @@ guest_stage() {
       if ffmpeg_vorbis; then
         run_check atapi-cueaudio atapi-cueaudio.log env ATAPI_AUDIO=ogg python3 tools/atapi-guest-test.py || true
       else skip atapi-cueaudio "needs an ffmpeg with libvorbis"; fi
+      if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || [ "$OS" != Linux ] && [ -x "$SPK_PLAYER" ]; then
+        run_check disk-save disk-save.log python3 tools/disk-save-test.py || true
+      else skip disk-save "needs player-mitsuami and a display"; fi
+      run_check floppy-guest floppy-guest.log python3 tools/floppy-guest-test.py || true
       run_check midi-guest midi-guest.log python3 tools/midi-guest-test.py || true
+      # The speaker again as it is heard: through the player's own audio
+      # driver, at full speed and throttled as a DOS machine is.
+      if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || [ "$OS" = Windows ] && [ -x "$SPK_PLAYER" ]; then
+        run_check spk-player spk-player.log env PLAYER=1 python3 tools/midi-guest-test.py spk1 spk2 spk3 spk4 spkall || true
+        run_check spk-player-dos spk-player-dos.log env PLAYER=1 ICOUNT=5 python3 tools/midi-guest-test.py spk1 spk2 spk3 spk4 spkall || true
+      else
+        skip spk-player "needs player-mitsuami and a display"
+        skip spk-player-dos "needs player-mitsuami and a display"
+      fi
       run_check pit-guest pit-guest.log python3 tools/pit-guest-test.py || true
       run_check voodoo-guest voodoo-guest.log python3 tools/voodoo-guest-test.py || true
       run_check voodoo-guest-d3dpt voodoo-guest-d3dpt.log env VGA=d3dpt python3 tools/voodoo-guest-test.py || true
@@ -3688,10 +3776,10 @@ guest_stage() {
     # the main checkout's "42 passed, 0 skipped", which reads as two
     # different suites. The missing ones include `atapi-guest`, the only
     # check that reads a disc from inside a guest at all.
-    else for c in x87-guest rep-guest smc-guest sse-guest atapi-guest atapi-read-error atapi-cueaudio midi-guest pit-guest voodoo-guest voodoo-guest-d3dpt voodoo-guest-mmiofifo voodoo-guest-undither vbe-palette pad-guest; do
+    else for c in x87-guest rep-guest smc-guest sse-guest atapi-guest atapi-read-error atapi-cueaudio disk-save floppy-guest midi-guest spk-player spk-player-dos pit-guest voodoo-guest voodoo-guest-d3dpt voodoo-guest-mmiofifo voodoo-guest-undither vbe-palette pad-guest; do
       skip "$c" "no FreeDOS floppy yet: run tools/x87-guest-test.py once to fetch it"
     done; fi
-  else for c in x87-guest rep-guest smc-guest sse-guest atapi-guest atapi-read-error atapi-cueaudio midi-guest pit-guest voodoo-guest voodoo-guest-d3dpt voodoo-guest-mmiofifo voodoo-guest-undither vbe-palette pad-guest; do
+  else for c in x87-guest rep-guest smc-guest sse-guest atapi-guest atapi-read-error atapi-cueaudio disk-save floppy-guest midi-guest spk-player spk-player-dos pit-guest voodoo-guest voodoo-guest-d3dpt voodoo-guest-mmiofifo voodoo-guest-undither vbe-palette pad-guest; do
     skip "$c" "needs nasm, mtools and build/qemu"
   done; fi
   # A new Windows 11 machine starts setup from its disc with no key
