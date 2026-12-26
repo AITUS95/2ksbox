@@ -61,7 +61,8 @@ Win98 (`guest-tools/version.sh`; dxdiag's "Main Driver" version is
   also matches `PCI\VEN_10DE&DEV_3D00`, the miniport retries
   `VideoPortGetAccessRanges` with it, the 9x VxD's bus scan and `DRVINST`
   take either; the launcher's "Present the graphics card to games as
-  NVIDIA" (`Machine::nvidia_id`). On Windows 7 the switch needs SETUP
+  NVIDIA" (`Machine::nvidia_id`), or, as upstream, which has no switch,
+  `-global d3dpt-vga.nvidia-id=on` in the extra QEMU arguments. On Windows 7 the switch needs SETUP
   again (2026-12-23): Windows finds our INF in its driver store for the
   new ID, but unsigned it ranks `0x80f82001`, below the inbox VGA
   driver's compatible-ID match (`0x00fe2006`), so the machine runs on

@@ -307,11 +307,11 @@ fn content(w: Window_, guest: bool) -> impl View {
             with(|p| remember_frame(p, &ui, frame, maximized));
         });
     }
-    // the machine's drive and shader profile, when the launcher named the
+    // the machine's drives and shader profile, when the launcher named the
     // machine
     let machine = with(|p| p.args.machine.clone()).flatten();
     let (discs, tray) = machine.clone().map(discs::Discs::open).unzip();
-    let floppy = machine.clone().map(floppy::Floppy::open);
+    let floppy = machine.clone().and_then(floppy::FloppyDrive::open);
     let shaders = machine.map(shaders::Shaders::open);
     set_menu(menus(w, guest, discs, floppy, shaders));
     // The wake: everything that follows a publish, on the UI thread.
@@ -476,7 +476,7 @@ fn menus(
     w: Window_,
     guest: bool,
     discs: Option<discs::Discs>,
-    floppy: Option<floppy::Floppy>,
+    floppy: Option<floppy::FloppyDrive>,
     shaders: Option<shaders::Shaders>,
 ) -> MenuBar {
     let primary_alt = |c: char| Shortcut::primary(Key::Char(c)).alt();
@@ -564,10 +564,15 @@ fn menus(
                 .on_select(move || w.locked.set(false)),
         )
         .separator();
-    // Machine > Disc and Floppy, the machine's drives (user, 2026-10-20,
-    // 2026-12-22); none for a player run with no machine.
-    if let (Some(discs), Some(floppy)) = (discs, floppy) {
-        machine = machine.submenu(discs.menu()).submenu(floppy.menu()).separator();
+    // Machine > Disc and Machine > Floppy, the machine's drives (user,
+    // 2026-10-20 and 2026-12-26); none for a player run with no machine,
+    // and no Floppy for a machine without that drive.
+    if let Some(discs) = discs {
+        machine = machine.submenu(discs.menu());
+        if let Some(floppy) = floppy {
+            machine = machine.submenu(floppy.menu());
+        }
+        machine = machine.separator();
     }
     MenuBar::new()
         .menu(

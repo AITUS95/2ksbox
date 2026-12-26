@@ -1,30 +1,36 @@
-//! The machine's floppy drive from the player's Floppy menu (Machine >
-//! Floppy): the image in A:, the ones used last, Eject, and an image
-//! picked here. The model is `launcher_core::floppy`, opened for the bundle the launcher named
-//! (`--machine`). Like the Disc menu (`discs.rs`) it follows the bundle
-//! as the launcher writes it, and asks the monitor on a thread of its own.
+//! The machine's floppy drive from the player's Floppy menu: the image in
+//! the drive, the ones used last, Eject, and an image picked here, which
+//! goes in at once.
+//! There is no floppy shelf (user, 2026-12-26). The model is
+//! `launcher_core::floppy`, and it works as the Disc menu's does
+//! (`discs.rs`): a change swaps the running drive through the machine's
+//! monitor and sets the floppy it starts with, on a thread of its own.
+//! The menu follows the bundle's file (`watch.rs`), which every change
+//! writes; a guest cannot eject a floppy.
 
 use crate::wake::Wake;
 use crate::watch;
 use launcher_core::browse;
-use launcher_core::floppy::{self, FloppyDrive};
-use launcher_core::shelf::Shelf;
+use launcher_core::floppy::{self, Floppy};
 use launcher_core::wizard::FLOPPY_FILTER;
 use mitsuami::prelude::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
-pub struct Floppy {
+pub struct FloppyDrive {
     bundle: Signal<PathBuf>,
-    model: Signal<FloppyDrive>,
+    model: Signal<Floppy>,
 }
 
-impl Floppy {
-    /// The drive of the machine at `bundle`, followed for as long as the
-    /// window is up.
-    pub fn open(bundle: PathBuf) -> Floppy {
-        let drive = Floppy { bundle: signal(bundle.clone()), model: signal(FloppyDrive::default()) };
+impl FloppyDrive {
+    /// `bundle`'s drive, followed for as long as the window is up. `None`
+    /// for a machine without one (Windows 11's).
+    pub fn open(bundle: PathBuf) -> Option<FloppyDrive> {
+        if !Floppy::applies(&bundle) {
+            return None;
+        }
+        let drive = FloppyDrive { bundle: signal(bundle.clone()), model: signal(Floppy::default()) };
         let changed = Arc::new(Wake::default());
         let watch = watch::watch(&[bundle, floppy::recent_path()], &[], &changed);
         spawn_local(async move {
@@ -34,83 +40,87 @@ impl Floppy {
                 changed.next().await;
             }
         });
-        drive
+        Some(drive)
     }
 
     /// The menu changes only when what it shows does.
     async fn reload(self) {
         let bundle = self.bundle.get_untracked();
-        let fresh = spawn_blocking(move || FloppyDrive::open(bundle)).await;
-        if self.model.with_untracked(|m| *m != fresh) {
+        let fresh = spawn_blocking(move || Floppy::open(&bundle)).await;
+        if self.model.with_untracked(|f| *f != fresh) {
             self.model.set(fresh);
         }
     }
 
-    fn change(self, f: impl FnOnce(&mut FloppyDrive) + Send + 'static) {
-        let bundle = self.bundle.get_untracked();
+    fn change(self, f: impl FnOnce(&mut Floppy) + Send + 'static) {
         spawn_local(async move {
-            let drive = spawn_blocking(move || {
-                let mut drive = FloppyDrive::open(bundle);
-                f(&mut drive);
-                drive
+            let bundle = self.bundle.get_untracked();
+            let floppy = spawn_blocking(move || {
+                let mut floppy = Floppy::open(&bundle);
+                f(&mut floppy);
+                floppy
             })
             .await;
-            let error = drive.error().map(str::to_owned);
-            self.model.set(drive);
+            let error = floppy.error().map(str::to_owned);
+            self.model.set(floppy);
             if let Some(error) = error {
-                crate::report("The floppy was not changed", error);
+                crate::report(floppy::FAILED, error);
             }
         });
     }
 
     /// An image picked in the platform's dialog, which opens where the
-    /// last one was picked: the next disk of a set is one click away.
+    /// floppy in the drive is: the next disk of a set is beside it.
     fn pick(self) {
         let mut request = OpenFile::new()
-            .title("Insert a floppy image")
+            .title(floppy::PICK_TITLE)
             .filter(FileFilter::new(FLOPPY_FILTER.0, browse::extensions(FLOPPY_FILTER)))
             .filter(FileFilter::all("All files"));
-        if let Some(start) = browse::browse_start("", None) {
+        let current = self.model.with_untracked(|f| f.drive().map(|p| p.display().to_string()));
+        if let Some(start) = browse::browse_start(&current.unwrap_or_default(), None) {
             request = request.start_folder(start);
         }
         spawn_local(async move {
             let Some(path) = open_file(request).await.and_then(|p| p.into_iter().next()) else { return };
             let path = browse::picked(&path);
             browse::remember(&path);
-            self.change(move |d| d.insert(&path));
+            self.change(move |f| f.insert(&path));
         });
     }
 
     pub fn menu(self) -> Menu {
-        let loaded = move || self.model.with(|d| d.image().is_some());
-        let menu = Menu::new("Floppy")
-            .visible(move || self.model.with(FloppyDrive::present))
+        let menu = Menu::new(floppy::MENU)
             .children_with(move || {
-                let rows = self.model.with(FloppyDrive::menu);
+                let rows = self.model.with(Floppy::menu);
                 if rows.is_empty() {
-                    return vec![MenuItem::new("No floppy in the drive.").enabled(false)];
+                    return vec![MenuItem::new(floppy::menu_label(None)).enabled(false)];
                 }
                 rows.into_iter()
-                    .map(|floppy| {
-                        let (path, in_drive) = (floppy.path, floppy.in_drive);
-                        MenuItem::new(floppy.label).checked(in_drive).on_select(move || {
+                    .map(|row| {
+                        let (path, in_drive) = (row.path, row.in_drive);
+                        MenuItem::new(row.label).checked(in_drive).on_select(move || {
                             if !in_drive {
                                 let path = path.clone();
-                                self.change(move |d| d.insert(&path));
+                                self.change(move |f| f.insert(&path));
                             }
                         })
                     })
                     .collect()
             })
             .separator()
-            .item(MenuItem::new("Eject").enabled(loaded).on_select(move || self.change(FloppyDrive::eject)))
             .item(
-                crate::clear_item("Floppy", crate::CLEAR_ITEMS[1], move || self.change(FloppyDrive::clear_recent))
-                    .enabled(move || self.model.with(FloppyDrive::can_clear)),
+                MenuItem::new(floppy::EJECT_ITEM)
+                    .enabled(move || self.model.with(|f| f.drive().is_some()))
+                    .on_select(move || self.change(Floppy::eject)),
+            )
+            .item(
+                crate::clear_item(floppy::MENU, crate::CLEAR_ITEMS[1], move || self.change(Floppy::clear_recent))
+                    .enabled(move || self.model.with(Floppy::can_clear)),
             );
-        if !Shelf::menu_can_pick() {
+        if !Floppy::menu_can_pick() {
             return menu;
         }
-        menu.separator().item(MenuItem::new("Insert Floppy Image…").on_select(move || self.pick()))
+        menu.separator()
+            .item(MenuItem::new(floppy::INSERT_ITEM).on_select(move || self.pick()))
     }
 }

@@ -387,37 +387,68 @@ impl Control {
         Ok(Some(medium_path(file)))
     }
 
-    /// The floppy drive's qdev path and the image in it. Every era board
-    /// has the drive, with or without a `-drive` (QEMU's `floppy0`); its
-    /// device has no id of ours, so it is addressed by the path QEMU
-    /// reports.
-    fn floppy(&mut self) -> Result<(String, Option<PathBuf>), String> {
+    /// The floppy drive's entry in `query-block`. A drive made by
+    /// `if=floppy`, or by QEMU itself when the command line names none,
+    /// has no id of its own: its block backend is always `floppy0`, and
+    /// `qdev` is the path the commands below take as an `id`.
+    fn floppy_drive(&mut self) -> Result<Value, String> {
         let devices = self.execute("query-block", Value::Null)?;
         let devices = devices.as_array().ok_or("query-block: not an array")?;
-        let drive = devices.iter().find(|d| d["device"] == "floppy0");
-        let drive = drive.ok_or("the running machine has no floppy drive")?;
-        let qdev = drive["qdev"].as_str().ok_or("the floppy drive has no device")?.to_string();
-        Ok((qdev, drive["inserted"]["file"].as_str().map(PathBuf::from)))
+        let drive = devices.iter().find(|d| d["device"] == "floppy0" && d["qdev"].is_string());
+        drive.cloned().ok_or_else(|| "the running machine has no floppy drive".into())
     }
 
-    /// The image in A: now, or `None` for an empty drive.
+    /// What is in the floppy drive now, or `None` for an empty one.
     pub fn floppy_medium(&mut self) -> Result<Option<PathBuf>, String> {
-        self.floppy().map(|(_, image)| image)
+        Ok(self.floppy_drive()?["inserted"]["file"].as_str().map(medium_path))
     }
 
-    /// Put `image` in A:, replacing what is there. `raw`, as on the
-    /// command line: a floppy image has no header to probe.
+    /// Put `image` in the floppy drive, replacing whatever is there; the
+    /// guest finds the drive's disk-change line set, as on a real swap.
     pub fn insert_floppy(&mut self, image: &Path) -> Result<(), String> {
-        let (id, _) = self.floppy()?;
-        let mode = if crate::floppy::writable(image) { "read-write" } else { "read-only" };
-        let args = serde_json::json!({
-            "id": id, "filename": image.display().to_string(), "format": "raw", "force": true, "read-only-mode": mode,
-        });
-        self.execute("blockdev-change-medium", args).map(|_| ())
+        use crate::floppy::Size;
+        let drive = self.floppy_drive()?;
+        let id = &drive["qdev"];
+        let image = crate::grants::reach(image);
+        let length = std::fs::metadata(&image).map_err(|e| format!("{}: {e}", image.display()))?.len();
+        // The drive's size is fixed when the machine starts, and QEMU
+        // takes an image of the other one without a word.
+        let kind = self.execute("qom-get", serde_json::json!({"path": id, "property": "drive-type"}))?;
+        if let (Some(has), Some(needs)) = (kind.as_str().and_then(Size::of_drive), Size::of_image(length)) {
+            if has != needs {
+                return Err(format!(
+                    "This is a {} floppy, and the machine started with a {} drive. Turn the machine off, insert the \
+                     floppy from the launcher, and start it again: the drive is then the right one.",
+                    needs.label(),
+                    has.label(),
+                ));
+            }
+        }
+        // Said each time: QEMU's default keeps the last floppy's mode, so
+        // one write-protected image would protect all that follow.
+        let protect = crate::floppy::write_protected(&image);
+        // The same image again (its file changed on the host): QEMU opens
+        // the new one before it closes the old, and its own lock refuses.
+        if drive["inserted"]["file"].as_str().map(medium_path).as_ref() == Some(&image) {
+            self.eject_floppy()?;
+        }
+        self.execute(
+            "blockdev-change-medium",
+            // `raw` for the reason on the command line
+            // (`bundle::Machine::qemu_args`): there is no header to probe
+            serde_json::json!({
+                "id": id,
+                "filename": image.display().to_string(),
+                "format": "raw",
+                "read-only-mode": if protect { "read-only" } else { "read-write" },
+            }),
+        )
+        .map(|_| ())
     }
 
+    /// Empty the floppy drive.
     pub fn eject_floppy(&mut self) -> Result<(), String> {
-        let (id, _) = self.floppy()?;
+        let id = self.floppy_drive()?["qdev"].clone();
         self.execute("eject", serde_json::json!({"id": id, "force": true})).map(|_| ())
     }
 

@@ -44,6 +44,8 @@ struct Running {
     child: Child,
     name: String,
     log_from: Option<u64>,
+    /// Its bundle's text, as far as `entries` knows (`reread_running`).
+    bundle_text: Option<String>,
 }
 
 /// A machine whose player ended badly, and what the user is told: a
@@ -220,11 +222,34 @@ impl Machines {
         match player::spawn(&machine, &dir.join(library::BUNDLE_FILE), Some(&socket), Some(&shelf)) {
             Ok(child) => {
                 let name = machine.name.clone();
-                self.running.insert(dir, Running { child, name, log_from });
+                let bundle_text = bundle_text(&dir);
+                self.running.insert(dir, Running { child, name, log_from, bundle_text });
                 Ok(format!("started {}", machine.name))
             }
             Err(e) => Err(format!("{}: {e}", dir.display())),
         }
+    }
+
+    /// Read again the bundles of the running machines that were written
+    /// since: the player's menus set a machine's disc, floppy and shader.
+    /// Whether any changed; asked beside `reap`, and before it, so a change
+    /// made just before the player closed is seen too.
+    pub fn reread_running(&mut self) -> bool {
+        let mut changed = false;
+        for (dir, run) in &mut self.running {
+            let text = bundle_text(dir);
+            if text == run.bundle_text {
+                continue;
+            }
+            let Some(entry) = self.entries.iter_mut().find(|e| &e.dir == dir) else { continue };
+            // One caught half written is read on the next turn.
+            if let Ok(machine) = Machine::load(&dir.join(library::BUNDLE_FILE)) {
+                entry.machine = machine;
+                run.bundle_text = text;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Reap any player that has exited, returning the rows whose running
@@ -270,6 +295,12 @@ impl Machines {
             publish_shelf(&self.disc_library_path, &control::shelf_path(dir));
         }
     }
+}
+
+/// The bundle in `dir` as it stands: a few hundred bytes, and unlike its
+/// modification time (2 s apart on FAT) it tells any two writes apart.
+fn bundle_text(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(dir.join(library::BUNDLE_FILE)).ok()
 }
 
 /// One group of a machine's details: a page of the machine form, and its
@@ -337,6 +368,9 @@ pub fn details(machine: &Machine, shader: String) -> Vec<DetailGroup> {
     ]);
     if music == Music::Gm && machine.soundfont.is_some() {
         audio.push(file("SoundFont", machine.soundfont.as_ref()));
+    }
+    if bundle::pc_speaker_offered(machine.family) {
+        audio.push((wizard::PC_SPEAKER_LABEL, on_off(machine.pc_speaker)).into());
     }
     let mut input = Vec::new();
     if bundle::pad_choices(machine.family).len() > 1 {
