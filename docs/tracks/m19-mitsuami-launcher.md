@@ -42,7 +42,7 @@ committing here (the launcher and the player together). A dependency
 change, a new mitsuami version included, means regenerating
 `packaging/flatpak/cargo-sources.json`
 with `scripts/gen-flatpak-cargo-sources.sh` (it runs on macOS too).
-The pin is mitsuami 2.6.0 from crates.io since 2026-12-20 (below; 2.5.4 from 2026-12-10, 2.5.3 from 2026-12-07, 2.5.2 from 2026-12-05, 2.5.1 from 2026-11-24, 2.5.0 from 2026-11-20, 1.3.6 from 2026-10-20): 1.0.0 (`0e21f20`, pinned
+The pin is mitsuami 2.7.0 from crates.io since 2026-12-27 (below; 2.6.0 from 2026-12-20, 2.5.4 from 2026-12-10, 2.5.3 from 2026-12-07, 2.5.2 from 2026-12-05, 2.5.1 from 2026-11-24, 2.5.0 from 2026-11-20, 1.3.6 from 2026-10-20): 1.0.0 (`0e21f20`, pinned
 2026-10-04, 53 commits past `48e4801`: 1.0.0 and three security and
 performance passes) plus three, of which one is code: an AppKit surface
 that grabs the keyboard turns the system's shortcuts off for the grab
@@ -166,12 +166,46 @@ the paint commits the window surface, as well as after it. Placed only
 after, a move waited for a later commit, so a frame that damaged
 nothing left the surface where the widget had been (M22's tiled-window
 offset, `tracks/m22-mitsuami-player.md` step 2; fixed, user).
-2.6.0 (the pin since 2026-12-20) adds a Win32 backend (the classic
+2.7.0 (the pin since 2026-12-27) brings, of what we use: on macOS a
+`Group` (the machine's details, the disc shelf) is a filled card under a
+heading, as System Settings has, and a window that isn't resizable takes
+its content's height; on Windows the right Shift reaches the player's
+grabbed surface with its own `KeyCode` (it came as `Unidentified`), and a
+WinUI sidebar shows its titles in a window that starts narrow; on
+Kirigami, versions down to 6.13 work. It also takes the Win32 controls by
+itself for an unpackaged start before Windows 11 24H2. What we had for
+the two went with it (user): the padding inside the groups, whose inset
+is the platform's on all of them, and `toolkit.rs`'s own test for 24H2.
+2.6.0 (the pin from 2026-12-20) adds a Win32 backend (the classic
 controls, no Windows App Runtime needed) and chooses toolkits as the
 app starts. The launcher and the player turn on its `win32-fallback`
 feature by default (their own `win32-fallback`, which does nothing
 off Windows): WinUI 3 where the Windows App Runtime can be had, Win32
-where it can't, `MITSUAMI_BACKEND=winui` or `=win32` to pick one. Found
+where it can't, `MITSUAMI_BACKEND=winui` or `=win32` to pick one.
+mitsuami only asks whether the runtime is installed, so a PC where it is
+and crashes needs ours, `launcher-core/src/toolkit.rs` (2026-12-26).
+Issue #13, unpackaged on Windows 11 22H2: fail-fast `0xC0000409` right
+after `[start] the event loop`, in `Microsoft.InputStateManager.dll`
+2.7.2 at `0xf214`, which its symbols name as `OnMITRegistered` failing
+to activate `DispatcherQueueController` on the runtime's input thread.
+Microsoft's bootstrapper uses Windows' own dynamic dependency calls,
+which mitsuami always uses, only where `TryCreatePackageDependency2`
+exists (24H2); that they are the cause is inferred, not reproduced. So
+an unpackaged start without that export goes straight to Win32 (user:
+no bootstrapper in mitsuami for Windows that old), by mitsuami's own
+test since 2.7.0. For any other crash `toolkit.rs` marks each start in
+`winui-start` in the data directory and clears it once the window has
+been up for 3 s; a start that finds the mark takes Win32 until the next
+version. The player inherits the launcher's choice, and only reads the
+mark when started without it. `launcher.log` names the toolkit. A
+launcher killed in its first 3 s reads as a crash too:
+`MITSUAMI_BACKEND=winui` once clears it. Run on the PC (2026-12-26, a
+Windows that has the export): the launcher killed 1.2 s after its start
+came back on Win32 and stayed there until `MITSUAMI_BACKEND=winui`; a
+window closed at 1.5 s, two launchers at once and an older version's mark
+all kept WinUI; the player followed the mark. The path before 24H2 ran in
+a throwaway build that asked for an export no Windows has, launcher and
+player. Not run: Windows 11 22H2 itself (issue #13's reporter). Found
 on the way and fixed before the release (user, 2026-12-20): a Win32
 list jumped back to its first row when clicked (the click's empty
 selection reached the launcher, which chose the first machine),

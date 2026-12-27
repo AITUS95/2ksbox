@@ -153,6 +153,21 @@ Win98 (`guest-tools/version.sh`; dxdiag's "Main Driver" version is
   the linear mode is off, the device logs the VGA core's mode registers
   once per change (`d3dpt-vga: vga core cr1=… sr4=…`), which is how a
   headless run tells Mode X, mode 13h and a text-mode blue screen apart.
+- **A new mode is black for 750 ms** (2026-12-27; `fb_mode_changed`,
+  `switch-black=<ms>`), as a monitor locking onto the new timing shows
+  it. A guest's first frames in a mode are often no picture. The Godfather
+  flips to a back buffer it has not drawn (the old 1024x768 desktop's
+  bytes at 800x600's pitch), then drops to the desktop for ~620 ms between
+  two 800x600 modes, which showed it repainted around a black hole. When
+  ENABLE goes to 1 with another size or depth than the last mode's, the
+  console gets a black surface for that time. The device also zeroes the
+  three pages behind the first, where a flip chain goes: the drivers zero
+  only the first, and a slower game flips to one after the black ends. No
+  DirectDraw surface survives a mode change, so nothing is lost. The same
+  mode set again (a DOS box closed) is shown at once and keeps its VRAM.
+  Not with `irq=on`: the WDDM driver's surfaces outlive a mode set, and
+  its desktop follows the window. In the device, so installed drivers need
+  no update. Check: `switch-black`.
 - **The display driver has the DDK "framebuf" shape.** `DrvEnablePDEV`
   picks the miniport mode that matches the DEVMODE and fills
   GDIINFO/DEVINFO. `DrvEnableSurface` sets the mode, maps VRAM and gives
@@ -240,6 +255,8 @@ is checked.
 | `msaa=<mask>` | the host's multisample counts offered to the guest (register set v16), ANDed with this: bits 0-3 2x 4x 8x 16x up to 64-bit formats, 4-7 for 128-bit ones; `0` none, `0x33` 2x and 4x only (a weaker host's, the A/B); `0xff` the default |
 | `nvidia-id=on` | PCI vendor 10de in place of 1234 (device and subsystem unchanged): games read an NVIDIA card (`D3DADAPTER_IDENTIFIER9.VendorId`). A hardware change the guest re-detects; the launcher's "Present the graphics card to games as NVIDIA" ("Shape" above) |
 | `overlay=off` | no `CAP_OVERLAY`: the XP driver offers DirectDraw no overlay, as before (the A/B). On (the default) a YUY2 / UYVY overlay is mixed over the primary at scan-out ("The video overlay" below) |
+| `log-surfaces=on` | `CAP_LOG_SURF`: the XP driver logs a line per surface, buffer create / lock and colour key, 4096 at most, to look up a handle the executor's log names. Off (the default, 2026-12-27) none of them; a driver from before then logs them always, and so does the 9x one. A machine's extra QEMU arguments: `-global d3dpt-vga.log-surfaces=on` |
+| `switch-black=<ms>` | how long a 98 / XP guest's new mode is shown black (750); `0` shows the switch as the guest makes it and leaves the pages behind the first as they were, the A/B ("A new mode is black" above) |
 | `ring-slots=N` | the scanout ring's images, 2 to 8 (5): a flip finding every one held by the player, or one holding another page's newest frame, is read back; with 3, Windows 11's DWM at 2560x1676 on the Mac read half its frames back (M26) |
 
 The executor properties model hosts, not devices. The adapter only hands
@@ -343,8 +360,8 @@ This is what `ddraw.dll` → `dxg.sys` sees behind the display driver.
     miniport's `IOCTL_VIDEO_SHARE_VIDEO_MEMORY`: the heap only, not the
     command window above it. The view is one piece of the process's 2
     GB, so the heap stops at 256 MiB, the aperture a GeForce of the era
-    mapped: on a 512 MiB board (`vgamem_mb=512`, the launcher's "512 MB
-    of video memory") the whole board's view failed in Crysis
+    mapped: on a 512 MiB board (**Video memory** on an XP or
+    Windows 7 machine's Display page, `vgamem_mb=512`) the whole board's view failed in Crysis
     and every `Lock` of a video-memory buffer with it. Not 256: that BAR
     lands at 0xE0000000, under the OpenGL pass-through's fixed windows
     at 0xEA000000, which hide the command window.
@@ -884,7 +901,8 @@ guest (XP)                                      host
   pointer, a render target, or a depth surface (D16/D24X8/D24S8, with
   fallbacks). `DdUnlock` of a texture or target sends `VRAM_DIRTY`.
   `DdDestroySurface` returns `NOTHANDLED` so dxg frees the block, and
-  sends `VRAM_RELEASE`. The driver logs every surface it registers
+  sends `VRAM_RELEASE`. With `log-surfaces=on` the driver logs every
+  surface it registers
   (`d3dptdisp: surface <handle> caps … w h fmt at …`), so an unknown
   handle in the executor's log can be looked up.
 - **Rendering goes to a host render target, and READBACK brings it

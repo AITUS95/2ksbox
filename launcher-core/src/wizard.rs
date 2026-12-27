@@ -35,6 +35,12 @@ use std::path::{Path, PathBuf};
 /// machine that names no profile (`machines::Machines::shader_label`).
 pub const SHADER_DEFAULT_LABEL: &str = "(default)";
 
+/// The video memory picker's label, the form's and the details'.
+pub const VIDEO_MEMORY_LABEL: &str = "Video memory";
+
+/// The RAM recommended with more video memory than the default.
+const VIDEO_MEMORY_RAM_MB: u32 = 2048;
+
 /// The Voodoo 2 checkbox (`Form::voodoo2`), and the machine details' row
 /// for the same field (`machines::details`).
 pub const VOODOO2_LABEL: &str = "3dfx Voodoo 2";
@@ -42,8 +48,6 @@ pub const VOODOO2_LABEL: &str = "3dfx Voodoo 2";
 pub const CORE2_LABEL: &str = "Core 2 Duo processor";
 /// The checkbox for `Machine::nvidia_id`.
 pub const NVIDIA_ID_LABEL: &str = "Present the graphics card to games as NVIDIA";
-/// The checkbox for `Machine::vram_512`.
-pub const VRAM_512_LABEL: &str = "512 MB of video memory";
 /// The drive-order checkbox (`Form::host_drive_first`).
 pub const HOST_DRIVE_FIRST_LABEL: &str = "Real drive first";
 /// The PC speaker checkbox (`Form::pc_speaker`), and its details row.
@@ -195,8 +199,9 @@ pub struct Form {
     core2: bool,
     /// `Machine::nvidia_id`: our adapter shown to games as an NVIDIA card.
     nvidia_id: bool,
-    /// `Machine::vram_512`: the 512 MiB board, XP and Windows 7.
-    vram_512: bool,
+    /// Our adapter's video memory in MB (`bundle::video_memory_choices`).
+    /// Kept across a family switch, and written only where it applies.
+    video_memory_mb: u32,
     /// Whether the adapter in the field is one somebody picked, the way
     /// `ram_chosen` works for the memory. Until it is, switching family
     /// moves it to the new family's default. Once it is, it survives the
@@ -354,7 +359,7 @@ impl Default for Form {
             d3d9: D3d9::Auto,
             core2: false,
             nvidia_id: false,
-            vram_512: false,
+            video_memory_mb: bundle::DEFAULT_VIDEO_MEMORY_MB,
             sound: bundle::default_sound(Family::Win98),
             sound_chosen: false,
             music: bundle::default_music(Family::Win98),
@@ -460,7 +465,7 @@ impl Form {
             d3d9: machine.d3d9.unwrap_or(D3d9::Auto),
             core2: machine.core2,
             nvidia_id: machine.nvidia_id,
-            vram_512: machine.vram_512,
+            video_memory_mb: machine.effective_video_memory().unwrap_or(bundle::DEFAULT_VIDEO_MEMORY_MB),
             sound: machine.effective_sound(),
             sound_chosen: true,
             music: machine.effective_music(),
@@ -565,9 +570,6 @@ impl Form {
             self.disk_size_gb = bundle::default_disk_size_gb(family);
         }
         self.family = family;
-        if !self.ram_chosen {
-            self.ram_mb = bundle::default_ram_mb(family);
-        }
         if !self.accel_chosen {
             self.accel = bundle::default_accel(family);
         }
@@ -608,6 +610,8 @@ impl Form {
         if !self.pad_chosen || !bundle::pad_choices(family).contains(&self.pad) {
             self.pad = bundle::default_pad(family);
         }
+        // After the adapter, whose video memory it depends on.
+        self.follow_ram();
         // The new family's ceiling may be below the memory already in
         // the field (Win98 stops at 512 MB), so the clamp is part of the
         // switch rather than something the drawing code remembers to do.
@@ -667,7 +671,25 @@ impl Form {
     }
 
     pub fn ram_is_default(&self) -> bool {
-        self.ram_mb == bundle::default_ram_mb(self.family)
+        self.ram_mb == self.default_ram_mb()
+    }
+
+    /// The family's memory, or 2 GB beside 512 MB of video memory (user,
+    /// 2026-12-27): what a machine gets when nobody picked its memory.
+    fn default_ram_mb(&self) -> u32 {
+        let default = bundle::default_ram_mb(self.family);
+        if self.video_memory_applies() && !self.video_memory_is_default() {
+            default.max(VIDEO_MEMORY_RAM_MB)
+        } else {
+            default
+        }
+    }
+
+    /// Memory nobody picked follows the family and the video memory.
+    fn follow_ram(&mut self) {
+        if !self.ram_chosen {
+            self.ram_mb = self.default_ram_mb();
+        }
     }
 
     /// Set the memory, clamped to the family's range. A value outside it
@@ -681,7 +703,7 @@ impl Form {
     }
 
     pub fn reset_ram(&mut self) {
-        self.ram_mb = bundle::default_ram_mb(self.family);
+        self.ram_mb = self.default_ram_mb();
         self.ram_chosen = false;
     }
 
@@ -1458,32 +1480,6 @@ impl Form {
         }
     }
 
-    pub fn vram_512(&self) -> bool {
-        self.vram_512
-    }
-
-    pub fn choose_vram_512(&mut self, on: bool) {
-        self.vram_512 = on;
-    }
-
-    /// XP and Windows 7 on our adapter: the 32-bit drivers tested with it.
-    /// Windows 11 always has 512 already, and 98's driver keeps the default.
-    pub fn vram_512_applies(&self) -> bool {
-        self.d3d9_applies() && self.family.takes_vram_512()
-    }
-
-    /// What the checkbox does, and what it costs.
-    pub fn vram_512_notes(&self) -> &'static [&'static str] {
-        if self.vram_512 {
-            &[
-                "Games get about 440 MB of video memory. Crysis, The Godfather II and other games made for 256 MB cards need it.",
-                "The board takes 512 MB of the host's memory while the machine runs.",
-            ]
-        } else {
-            &["Games get about 60 MB of video memory, enough for games up to about 2006."]
-        }
-    }
-
     /// The line under the picker: what the entry in the field means.
     /// For `Auto`, the only entry that asks the host anything, it is
     /// only what this host will do with it, the host's own headline and
@@ -1506,6 +1502,61 @@ impl Form {
                 text.push_str(&advice);
             }
             warning = self.host_gpu.is_slow();
+        }
+        AccelNote { text, warning }
+    }
+
+    pub fn video_memory_mb(&self) -> u32 {
+        self.video_memory_mb
+    }
+
+    pub fn video_memory_choices(&self) -> &'static [u32] {
+        bundle::video_memory_choices(self.family)
+    }
+
+    /// The picker's entries, in the choices' order.
+    pub fn video_memory_labels(&self) -> Vec<String> {
+        self.video_memory_choices().iter().map(|mb| format!("{mb} MB")).collect()
+    }
+
+    /// Whether the video memory is a question: our adapter, on a family
+    /// whose driver uses more of it.
+    pub fn video_memory_applies(&self) -> bool {
+        self.video == Video::D3dpt && !self.video_memory_choices().is_empty()
+    }
+
+    pub fn video_memory_is_default(&self) -> bool {
+        self.video_memory_mb == bundle::DEFAULT_VIDEO_MEMORY_MB
+    }
+
+    /// One the family does not offer is refused, as an adapter is.
+    pub fn choose_video_memory_mb(&mut self, mb: u32) {
+        if self.video_memory_choices().contains(&mb) {
+            self.video_memory_mb = mb;
+            self.follow_ram();
+        }
+    }
+
+    pub fn reset_video_memory(&mut self) {
+        self.video_memory_mb = bundle::DEFAULT_VIDEO_MEMORY_MB;
+        self.follow_ram();
+    }
+
+    /// The line under the picker. The larger board asks for more of the
+    /// guest's own memory too, since Direct3D keeps a copy of a game's
+    /// textures there: a new machine gets 2 GB with it, said here, and one
+    /// whose memory was picked is recommended 2 GB (user, 2026-12-27; it
+    /// runs with less).
+    pub fn video_memory_note(&self) -> AccelNote {
+        if self.video_memory_is_default() {
+            return AccelNote { text: "Enough for games up to about 2006.".to_string(), warning: false };
+        }
+        let mut text = "For later games, such as Crysis.".to_string();
+        let warning = self.ram_mb < VIDEO_MEMORY_RAM_MB;
+        if !self.ram_chosen {
+            text.push_str(" The machine will also have 2 GB (2048 MB) of RAM, which these games need.");
+        } else if warning {
+            text.push_str("\nGames that use this much video memory also need more RAM. 2 GB (2048 MB) is recommended.");
         }
         AccelNote { text, warning }
     }
@@ -1556,6 +1607,7 @@ impl Form {
         if self.video_choices().contains(&video) {
             self.video = video;
             self.video_chosen = true;
+            self.follow_ram();
         }
     }
 
@@ -1566,6 +1618,7 @@ impl Form {
         if let Some(default) = bundle::default_video(self.family) {
             self.video = default;
             self.video_chosen = false;
+            self.follow_ram();
         }
     }
 
@@ -2045,7 +2098,7 @@ impl Form {
                 d3d9: None,
                 core2: false,
                 nvidia_id: false,
-                vram_512: false,
+                video_memory_mb: None,
                 sound: None,
                 music: None,
                 soundfont: None,
@@ -2071,7 +2124,7 @@ impl Form {
         // the family picker (`with_new_disk`, the headless verb) never
         // moved the default along, and once wrote Win98's 256 MB into an
         // XP machine.
-        machine.ram_mb = if self.ram_chosen { self.ram_mb } else { bundle::default_ram_mb(self.family) };
+        machine.ram_mb = if self.ram_chosen { self.ram_mb } else { self.default_ram_mb() };
         // Written out explicitly either way: what the form showed is
         // what the machine gets, even when it is the family's default.
         machine.accel = Some(if self.accel_chosen { self.accel } else { bundle::default_accel(self.family) });
@@ -2102,7 +2155,9 @@ impl Form {
         // Kept only with our adapter, the one device it is a property of.
         machine.core2 = self.core2 && self.family == Family::Xp;
         machine.nvidia_id = self.nvidia_id && self.video == Video::D3dpt;
-        machine.vram_512 = self.vram_512 && self.vram_512_applies();
+        // The default is left out, so the bundle says only what was picked.
+        machine.video_memory_mb =
+            (self.video_memory_applies() && !self.video_memory_is_default()).then_some(self.video_memory_mb);
         // Written out explicitly, like the accelerator: what the form
         // showed is what the machine gets, even when it is the family's
         // default. A bundle that names its card is not changed under the

@@ -902,36 +902,29 @@ cpus_check() { # the processor count: XP and 7 under hardware virtualization, Wi
   return $rc
 }
 
-vram_check() { # the 512 MiB board (Machine::vram_512): XP and Windows 7 on our adapter (doc 15)
-  local rc=0 dir="$OUT/vram" xp w7 w98 o
+vram_check() { # 512 MB of video memory on Windows 7, and from a bundle of before the picker (doc 15); XP's own is in display-adapter
+  local rc=0 dir="$OUT/vram" xp w7
   rm -rf "$dir"; mkdir -p "$dir/library"
   export LAUNCHER_LIBRARY_DIR="$dir/library" LAUNCHER_DISC_LIBRARY="$dir/discs.toml"
   export LAUNCHER_SHADER_PROFILES_DIR="$dir/profiles"
   : >"$dir/disk.qcow2"
-  # the 20th field after the bundle is the board
-  edit() { $LAUNCHERX --wizard-edit "$1" - - - - - - - - - - - - - - - - - - - "$2" >/dev/null 2>&1; }
+  # the 19th field after the bundle is the video memory
+  edit() { $LAUNCHERX --wizard-edit "$1" - - - - - - - - - - - - - - - - - - "$2" >/dev/null 2>&1; }
   dev() { $LAUNCHERX --print-args "$1" | grep -o -- 'd3dpt-vga[^ ]*'; }
-  xp="$($LAUNCHERX --new xp XP "$dir/disk.qcow2")" || { echo "--new xp failed"; return 1; }
-  case "$(dev "$xp")" in *vgamem_mb*) echo "a new XP machine has $(dev "$xp")"; rc=1;; esac
-  edit "$xp" vram512 || { echo "--wizard-edit vram512 failed"; return 1; }
-  case "$(dev "$xp")" in *,vgamem_mb=512*) ;; *) echo "XP with vram512: '$(dev "$xp")'"; rc=1;; esac
-  grep -qx "vram_512 = true" "$xp" || { echo "no vram_512 in the bundle"; rc=1; }
-  o="$($LAUNCHERX --machine-details "$xp" 2>&1)"
-  grep -q $'\tVideo memory\t512 MB' <<<"$o" || { echo "XP details have no Video memory row"; rc=1; }
-  edit "$xp" vram128 || { echo "--wizard-edit vram128 failed"; return 1; }
-  case "$(dev "$xp")" in *vgamem_mb*) echo "XP back at 128 still has $(dev "$xp")"; rc=1;; esac
-  grep -q '^vram_512' "$xp" && { echo "vram128 left vram_512 in the bundle"; rc=1; }
-  # Windows 7 takes it too, and keeps the interrupt its driver needs.
+  # Windows 7 takes it, and keeps the interrupt its driver needs.
   w7="$($LAUNCHERX --new win7 W7 "$dir/disk.qcow2")" || { echo "--new win7 failed"; return 1; }
   case "$(dev "$w7")" in *vgamem_mb*) echo "a new Windows 7 machine has $(dev "$w7")"; rc=1;; esac
-  edit "$w7" vram512 || { echo "--wizard-edit win7 failed"; return 1; }
-  case "$(dev "$w7")" in *,vgamem_mb=512,irq=on*) ;; *) echo "Windows 7 with vram512: '$(dev "$w7")'"; rc=1;; esac
+  edit "$w7" 512 || { echo "--wizard-edit win7 failed"; return 1; }
+  case "$(dev "$w7")" in *,vgamem_mb=512,irq=on*) ;; *) echo "Windows 7 with 512: '$(dev "$w7")'"; rc=1;; esac
   grep -q $'\tVideo memory\t512 MB' <<<"$($LAUNCHERX --machine-details "$w7" 2>&1)" || { echo "Windows 7 details have no Video memory row"; rc=1; }
-  # Windows 98's driver keeps the default board, whatever is asked.
-  w98="$($LAUNCHERX --new win98 W98 "$dir/disk.qcow2")" || { echo "--new win98 failed"; return 1; }
-  edit "$w98" vram512 || { echo "--wizard-edit win98 failed"; return 1; }
-  case "$(dev "$w98")" in *vgamem_mb*) echo "Windows 98 has $(dev "$w98")"; rc=1;; esac
-  grep -q '^vram_512' "$w98" && { echo "Windows 98's bundle has vram_512"; rc=1; }
+  # The checkbox before the picker (`vram_512`): read as 512 MB, saved as the picker's, and gone once 128 is picked.
+  xp="$($LAUNCHERX --new xp XP "$dir/disk.qcow2")" || { echo "--new xp failed"; return 1; }
+  sed -i '1a vram_512 = true' "$xp"
+  case "$(dev "$xp")" in *,vgamem_mb=512*) ;; *) echo "XP with the old vram_512: '$(dev "$xp")'"; rc=1;; esac
+  edit "$xp" - || { echo "--wizard-edit xp failed"; return 1; }
+  { grep -qx "video_memory_mb = 512" "$xp" && ! grep -q "^vram_512" "$xp"; } || { echo "the old vram_512 was not saved as video_memory_mb"; rc=1; }
+  edit "$xp" 128 || { echo "--wizard-edit xp 128 failed"; return 1; }
+  case "$(dev "$xp")" in *vgamem_mb*) echo "XP back at 128 still has $(dev "$xp")"; rc=1;; esac
   return $rc
 }
 
@@ -1506,6 +1499,22 @@ mitsuami_check() ( # the launcher's window, driven through its probes (doc 07, t
   # About, with the credits.
   o="$(probe about about)"
   [ -s "$dir/about.png" ] || { echo "About drew nothing: $o"; rc=1; }
+  # Windows: a start that finds the mark of one that died in WinUI takes
+  # the Win32 controls, MITSUAMI_BACKEND=winui tries WinUI again, and one
+  # that comes up clears the mark (launcher-core/src/toolkit.rs).
+  if [ "$OS" = Windows ]; then
+    local tk="$dir/toolkit" version
+    version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+    mkdir -p "$tk"; printf '%s' "$version" >"$tk/winui-start"
+    (unset MITSUAMI_BACKEND; export LAUNCHER_DATA_DIR="$tk"; probe "" win32) >/dev/null
+    grep -q "the toolkit: Win32" "$tk/launcher.log" && [ -s "$dir/win32.png" ] \
+      || { echo "after a start that died in WinUI, no window on the Win32 controls"; rc=1; }
+    [ "$(cat "$tk/winui-start")" = "$version" ] || { echo "the Win32 start forgot that WinUI died"; rc=1; }
+    (export LAUNCHER_DATA_DIR="$tk" MITSUAMI_BACKEND=winui; probe "" winui) >/dev/null
+    grep -q "the toolkit: WinUI" "$tk/launcher.log" && [ -s "$dir/winui.png" ] \
+      || { echo "MITSUAMI_BACKEND=winui did not try WinUI again"; rc=1; }
+    [ ! -s "$tk/winui-start" ] || { echo "WinUI came up and is still marked as dead"; rc=1; }
+  fi
   # The Licences window, from About's button (a checkout lists 2ksbox's
   # own licence and the notices; a package, its licenses/ too).
   o="$(probe licenses licenses)"
@@ -2577,6 +2586,34 @@ display_adapter_check() { # the wizard's adapter picker, from a combo box to a r
     args="$($LAUNCHERX --print-args "$bundle")"
     case "$args" in *"$(vga_args "$first")"*) ;; *) echo "$f: the $first adapter did not come back"; echo "$args"; rc=1;; esac
   done
+  # Our adapter's video memory: 512 MB on XP alone, said only when picked,
+  # gone with the adapter. No other size, and never on Windows 98
+  vmem() { local b=$1; shift; $LAUNCHERX --wizard-edit "$b" - - - - - - - "$1" - - - - - - - - - - "$2" >/dev/null \
+    || { echo "--wizard-edit video memory $2 failed"; rc=1; }; args="$($LAUNCHERX --print-args "$b")"; }
+  bundle="$dir/library/adapter-xp/machine.toml"
+  case "$($LAUNCHERX --print-args "$bundle")" in *vgamem_mb*) echo "xp: video memory nobody picked is on the command line"; rc=1;; esac
+  vmem "$bundle" - 512
+  case "$args" in *"d3dpt-vga,"*"vgamem_mb=512"*) ;; *) echo "xp: 512 MB of video memory did not arrive"; echo "$args"; rc=1;; esac
+  vmem "$bundle" - 256
+  case "$args" in *vgamem_mb=512*) ;; *) echo "xp: 256 MB was taken, or lost the 512"; echo "$args"; rc=1;; esac
+  if [ -x $QSYS ] && [ -x $QIMG ]; then
+    $QIMG create -f qcow2 "$dir/disk.qcow2" 64M >/dev/null || rc=1
+    # shellcheck disable=SC2086
+    o="$(printf '{"execute":"qmp_capabilities"}\n{"execute":"quit"}\n' \
+         | timeout 30 $QSYS_PIPE $args -audiodev none,id=embed0 -display none -S -qmp stdio -serial none 2>&1)" \
+      || { echo "our QEMU refused xp with 512 MB of video memory"; echo "$o" | tail -3; rc=1; }
+  fi
+  vmem "$bundle" cirrus -
+  case "$args" in *vgamem_mb*) echo "xp: the video memory stayed on the Cirrus"; echo "$args"; rc=1;; esac
+  vmem "$bundle" d3dpt 128
+  case "$args" in *vgamem_mb*) echo "xp: the default video memory is on the command line"; echo "$args"; rc=1;; esac
+  # A new machine with it has 2 GB of RAM, and without it the family's
+  for f in 512:2048 128:512; do
+    bundle="$(LAUNCHER_QEMU_IMG_BIN="$QIMG" $LAUNCHERX --wizard-new xp "vmem ${f%:*}" 1 "${f%:*}" 2>/dev/null | tail -1)"
+    grep -qx "ram_mb = ${f#*:}" "$bundle" || { echo "a new xp machine with ${f%:*} MB of video memory has not ${f#*:} MB of RAM"; rc=1; }
+  done
+  vmem "$dir/library/adapter-win98/machine.toml" - 512
+  case "$args" in *vgamem_mb*) echo "win98: was given 512 MB of video memory"; echo "$args"; rc=1;; esac
   # DOS has the picker too, and it is the one family where the question
   # is not "which driver". Its titles program the adapter themselves, so
   # what changes is which VESA BIOS the game finds. The same three demands
@@ -3387,6 +3424,14 @@ host_stage() {
       tools/tpm-qtest.py "$tpm_qemu" || true
   else
     skip tpm-qtest "needs build/qemu/qemu-system-x86_64 or -i386"
+  fi
+
+  # a mode switch on d3dpt-vga is shown black (doc 15): no guest, qtest
+  # pokes the registers as the XP miniport does, ~5 s
+  if [ -x $QSYS ]; then
+    sb_qemu=$QSYS; [ "$OS" != Windows ] || sb_qemu=$QSYS.exe
+    run_check switch-black switch-black.log env OUT="$OUT/switch-black" \
+      python3 tools/switch-black-qtest.py "$sb_qemu" || true
   fi
 
   # nothing shipped links or loads one of the optional host libraries we

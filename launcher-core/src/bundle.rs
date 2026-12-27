@@ -74,12 +74,6 @@ impl Family {
         matches!(self, Family::Win11)
     }
 
-    /// Whether the machine can have the 512 MiB board
-    /// (`Machine::vram_512`).
-    pub fn takes_vram_512(self) -> bool {
-        matches!(self, Family::Xp | Family::Win7)
-    }
-
     /// Whether the machine can have a shared folder (M23): libsmb speaks
     /// SMB1 to Windows 98 and XP (step 8) and SMB2/3 to 7 and 11. DOS and
     /// "Other" have no client for it.
@@ -430,6 +424,24 @@ pub fn d3d9_choices() -> &'static [D3d9] {
         &D3d9::ALL
     } else {
         &[D3d9::Auto, D3d9::Dxvk]
+    }
+}
+
+/// The device's own default (`D3DPT_FB_VRAM_MB`), which a machine that
+/// has not picked says nothing about.
+pub const DEFAULT_VIDEO_MEMORY_MB: u32 = 128;
+
+/// The video memory our adapter can have on a family, or nothing where it
+/// is no choice. Windows XP's driver maps no more than 256 MB of a larger
+/// board into a game and keeps textures in the rest (doc 15 "The texture
+/// pool"). Windows 7's WDDM memory segment is 447 MiB with 512 in place of
+/// 63, which The Godfather II overflows: Windows then moves its textures in
+/// and out every frame (one frame a second). No 256: that board lands at 0xE0000000, on the OpenGL
+/// pass-through's fixed windows, and the guest has no 3D.
+pub fn video_memory_choices(family: Family) -> &'static [u32] {
+    match family {
+        Family::Xp | Family::Win7 => &[DEFAULT_VIDEO_MEMORY_MB, 512],
+        _ => &[],
     }
 }
 
@@ -1353,21 +1365,11 @@ pub struct Machine {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nvidia_id: bool,
 
-    /// 512 MiB of video memory on our adapter in place of the default
-    /// 128 (`vgamem_mb=512`), on XP and Windows 7 (`takes_vram_512`). The
-    /// default leaves the
-    /// DirectDraw heap about 62 MiB once the Direct3D window has its 64,
-    /// and Crysis, a 256 MB-card game, fails to create its vertex buffers
-    /// in it and crashes at a new game (doc 15). Not 256: SeaBIOS puts a
-    /// 256 MiB BAR at 0xE0000000, under the OpenGL pass-through's fixed
-    /// windows at 0xEA000000, which hide the Direct3D window; a 512 MiB
-    /// BAR goes to 0xC0000000, below them. The guest maps 256 MiB of it
-    /// into a game at most (`D3DPT_HEAP_MAX`). Windows 7's WDDM memory
-    /// segment is 447 MiB with it in place of 63, which The Godfather II
-    /// overflows: Windows then moves its textures in and out every frame
-    /// (one frame a second). Off unless picked.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub vram_512: bool,
+    /// The adapter's video memory in MB (`video_memory_choices`). Absent =
+    /// the device's default, and so is a value the family does not offer
+    /// (`effective_video_memory`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_memory_mb: Option<u32>,
 
     /// What a host gamepad does for this machine (`Pad`). Absent = that
     /// family's default, which is `Pad::None` everywhere, so a bundle
@@ -1730,7 +1732,7 @@ impl Machine {
             d3d9: Some(D3d9::Auto),
             core2: false,
             nvidia_id: false,
-            vram_512: false,
+            video_memory_mb: None,
             sound: Some(default_sound(family)),
             music: Some(default_music(family)),
             pc_speaker: pc_speaker_default(),
@@ -1766,6 +1768,11 @@ impl Machine {
     pub fn load(path: &Path) -> std::io::Result<Machine> {
         let text = std::fs::read_to_string(path)?;
         let mut machine: Machine = toml::from_str(&text).map_err(std::io::Error::other)?;
+        // `vram_512`, the fork's checkbox before the video memory picker
+        // (2026-12-27): its machines keep their 512 MB
+        if machine.video_memory_mb.is_none() && text.lines().any(|l| l.trim() == "vram_512 = true") {
+            machine.video_memory_mb = Some(512);
+        }
         if let Some(dir) = std::path::absolute(path)?.parent() {
             for file in machine.own_files() {
                 if file.is_relative() {
@@ -1952,6 +1959,16 @@ impl Machine {
         })
     }
 
+    /// The adapter's video memory in MB, or `None` where it is no choice:
+    /// another adapter, or a family that offers none.
+    pub fn effective_video_memory(&self) -> Option<u32> {
+        let choices = video_memory_choices(self.family);
+        if self.effective_video() != Some(Video::D3dpt) || choices.is_empty() {
+            return None;
+        }
+        Some(self.video_memory_mb.filter(|mb| choices.contains(mb)).unwrap_or(DEFAULT_VIDEO_MEMORY_MB))
+    }
+
     /// What this machine does with a host gamepad: its own setting, or
     /// its family's default. A `pad` naming a setting this family does
     /// not offer falls back the way `effective_video` does. That is also
@@ -2035,9 +2052,12 @@ impl Machine {
                 if self.nvidia_id {
                     dev.push_str(",nvidia-id=on");
                 }
-                // The bigger board (`Machine::vram_512`).
-                if self.vram_512 && self.family.takes_vram_512() {
-                    dev.push_str(",vgamem_mb=512");
+                // Said only when it is not the device's default, so an
+                // untouched machine keeps its command line and a
+                // `-global d3dpt-vga.vgamem_mb=` in its extra arguments
+                // still counts.
+                if let Some(mb) = self.effective_video_memory().filter(|&mb| mb != DEFAULT_VIDEO_MEMORY_MB) {
+                    dev.push_str(&format!(",vgamem_mb={mb}"));
                 }
                 // Windows 7's WDDM driver needs the adapter's interrupt:
                 // dxgkrnl starts no adapter without one (track M18). XP
