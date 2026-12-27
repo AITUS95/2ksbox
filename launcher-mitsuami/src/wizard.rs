@@ -15,7 +15,7 @@ use launcher_core::shader_library::{self, ProfileEntry};
 use launcher_core::wizard::{
     AccelNote, DISK_FILTER, FLOPPY_FILTER, Field, Form, MEDIA_FILTER, PC_SPEAKER_LABEL,
     SOUNDFONT_FILTER, Section,
-    VOODOO2_LABEL, VOODOO2_UNDITHER_LABEL, CORE2_LABEL, NVIDIA_ID_LABEL, VRAM_512_LABEL, HOST_DRIVE_FIRST_LABEL,
+    VIDEO_MEMORY_LABEL, VOODOO2_LABEL, VOODOO2_UNDITHER_LABEL, CORE2_LABEL, NVIDIA_ID_LABEL, HOST_DRIVE_FIRST_LABEL,
 };
 use mitsuami::core::{CurrentWindow, Ui};
 use mitsuami::prelude::*;
@@ -634,20 +634,13 @@ fn DisplayPage() -> impl View {
                     <AccelLine note=get(wiz, |f| accel(f.d3d9_note()))/>
                 </Column>
             </Show>
+            <VideoMemory/>
             <Show when=get(wiz, Form::nvidia_id_applies)>
                 <Column gap=Spacing::Md>
                     <Checkbox checked=get(wiz, Form::nvidia_id) @change=move |on| wiz.edit(|f| f.choose_nvidia_id(on))>
                         {NVIDIA_ID_LABEL}
                     </Checkbox>
                     <Note text=get(wiz, |f| joined(f.nvidia_id_notes()))/>
-                </Column>
-            </Show>
-            <Show when=get(wiz, Form::vram_512_applies)>
-                <Column gap=Spacing::Md>
-                    <Checkbox checked=get(wiz, Form::vram_512) @change=move |on| wiz.edit(|f| f.choose_vram_512(on))>
-                        {VRAM_512_LABEL}
-                    </Checkbox>
-                    <Note text=get(wiz, |f| joined(f.vram_512_notes()))/>
                 </Column>
             </Show>
             <Show when=get(wiz, Form::voodoo2_applies)>
@@ -784,11 +777,33 @@ fn QuickPage() -> impl View {
     view! {
         <Column gap=Spacing::Md>
             <GeneralPage/>
+            <VideoMemory/>
             <NewDiskSize/>
             <Networking/>
             <CdInDrive label="Install CD"/>
             <FloppyInDrive/>
         </Column>
+    }
+}
+
+/// Our adapter's video memory, where it is a choice (Windows XP and 7).
+#[component]
+fn VideoMemory() -> impl View {
+    let wiz = use_store::<Wizard>();
+    view! {
+        <Show when=get(wiz, Form::video_memory_applies)>
+            <Column gap=Spacing::Md>
+                <Picker
+                    label=VIDEO_MEMORY_LABEL
+                    options=get(wiz, Form::video_memory_labels)
+                    selected=get(wiz, |f| index_of(f.video_memory_choices(), f.video_memory_mb()))
+                    @choose=move |i| wiz.edit(|f| f.choose_video_memory_mb(f.video_memory_choices()[i]))
+                    is_default=get(wiz, Form::video_memory_is_default)
+                    @reset=move |()| wiz.edit(Form::reset_video_memory)
+                />
+                <AccelLine note=get(wiz, |f| accel(f.video_memory_note()))/>
+            </Column>
+        </Show>
     }
 }
 

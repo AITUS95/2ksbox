@@ -351,9 +351,9 @@ pub fn details(machine: &Machine, shader: String) -> Vec<DetailGroup> {
         if machine.nvidia_id {
             display.push(("Card maker games see", "NVIDIA".to_owned()));
         }
-        if machine.vram_512 && machine.family.takes_vram_512() {
-            display.push(("Video memory", "512 MB".to_owned()));
-        }
+    }
+    if let Some(mb) = machine.effective_video_memory() {
+        display.push((wizard::VIDEO_MEMORY_LABEL, format!("{mb} MB")));
     }
     let voodoo = match (machine.voodoo2, machine.voodoo2_undither) {
         (true, true) => "On, with the Voodoo3 undither filter".to_owned(),

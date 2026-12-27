@@ -1,4 +1,4 @@
-# 0. Status and how to resume (updated 2026-12-26)
+# 0. Status and how to resume (updated 2026-12-27)
 
 The handoff for a new session: the tracks and what each owns, where each
 area stands, the everyday commands, open threads, next steps and the
@@ -32,7 +32,7 @@ is the index.
 | **M16** DirectX 9 driver, no custom DLLs | `tracks/m16-dx9-ddi.md` | the DX9 DDI in `guest-tools/src/d3dptvid/` (with M10 / M7's files), its decoder cases in `d3dpt/exec/d3dpt_exec_ddi.cpp`, the Wine test suites' build, runner and baselines, doc 15's DX9 section | Closed 2026-09-27 (user), steps 0–7: XP's and Win98's own `d3d9.dll` / `d3d8.dll` run on the driver with SM3 (protocol v21), Wine's d3d8 / d3d9 suites run whole on both against the rig's baselines, the DXVK patches (`patches/dxvk/10`-`14`) landed, the Direct3D DLLs and the SysBus `-device d3dpt` are gone; Max Payne 2, Vice City, 3DMark2001 SE and Crimson Skies play on Win98; depth textures claimed since 2026-10-19 (M25's change to the core's format list), a game's hardware shadows run on XP; since 2026-10-24 without wrap or mips, as NVIDIA's (Wine's d3d9 device test crashed on Win98, whose runtime refuses a depth texture without DEPTHSTENCIL as the rig's does; doc 15) · left open: the OpenGL ICD (step 8; `OPENGL32.DLL` stays per game, user: not worth it for now), vertex texture fetch in a title (the path checked on XP and Win98 by D3DFEAT9's row F since 2026-10-21), a game's depth-texture shadows on Win98 (the path checked on XP and Win98 by D3DFEAT9's row G since 2026-10-22) |
 | **M17** the driver's speed, on Max Payne 2 | `tracks/m17-driver-perf.md` | `tools/w98-mp2.sh`, `tools/ddi-rate.py`, `tools/guest-code-owner.py`; the executor's and the 9x HAL's hot paths (with M7 / M10's files) | Closed 2026-09-27 (user). The vCPU is the limit; ours is ~12 % of it. A texel mean computed on every texture bind for a trace line (7.3 % of the vCPU) is gone, and a flush hint lets the GPU start before the readback (+4.7 %, within one run) · left: host vertex buffers for the draws, one HAL walk instead of two, the readback |
 | **M18** Windows 7, and Aero on it | `tracks/m18-win7.md` | the NT driver's Windows 7 paths (with M7's files), `guest-tools/src/d3dptvid/wddm/`, `guest-tools/build-wddm.cmd`, `guest-tools/src/setup.manifest`, `tools/win7-aero-test.sh`, the Windows 7 half of `tools/xp-driver-test.sh` | Steps 1 and 2 on `main`; each stretch is a `track/m18-*` branch, merged and deleted. The XP-model driver runs on 32-bit Windows 7, and the WDDM driver (kernel + Direct3D 9 user-mode driver; with `irq=on`, register sets v6 to v8 put the vertical blank and fences on the device's interrupt and keep the pointer on under DWM) gives Aero, with every test program exact under composition. SETUP installs it and turns Aero on (`CompositionPolicy=2`); the launcher has a Windows 7 family; a fresh install reaches Aero with SETUP and one restart (`win7-aero` check, `WIN7_ISO`). Built on the PC with the EWDK 10.0.19041 (`build-windows.sh wddm`, `--publish`); Linux and macOS fetch it (`scripts/windows-drivers.sh`); since 2026-10-20 Windows 7 also gets M25's `d3dpt11.dll` (Direct3D 10 / 11 programs at 10_1), its DWM staying on Direct3D 9's driver (dxdiag rates the 32-bit kernel driver WDDM 1.0) · step 6's loose ends (32-bit indices and full-screen flips landed with M20 in the shared user-mode driver, unchecked on Windows 7), timeout recovery, a WDDM 1.1 kernel driver for Windows 7 (M25) |
-| **M19** the launcher on mitsuami | `tracks/m19-mitsuami-launcher.md` | `launcher-mitsuami/`, ADR-023 | The only launcher since 2026-10-02 (AppKit, WinUI 3, GTK 4, Kirigami with `kde`); every packager ships it as `2ksbox` and checks its window (`LAUNCHER_SHOT`); mitsuami 2.6.0 from crates.io (since 2026-12-20, with `win32-fallback`: the Win32 controls where the Windows App Runtime is missing; 2.5.4 from 2026-12-10, 2.5.3 from 2026-12-07, 2.5.2 from 2026-12-05, 2.5.1 from 2026-11-24, 2.5.0 from 2026-11-20, 1.3.6 from 2026-10-20; crates.io since 2026-10-16, user; a git `rev` before); on macOS and GTK the machines are the window's sidebar (subtitle, menu, double-click, 250 wide; none in an empty library, whose window opens that much wider and gives the width back to the sidebar with the first machine), the toolbar Start and a group of the machine's Settings / Discs / Snapshots / Clone icons, New and the two libraries in File (GTK's primary menu, in the sidebar's header bar), on Windows (2026-10-11, user) no toolbar buttons but File, Machine and Help as a menu bar in the title bar before the title, as the player's, on KDE (2026-10-11, user) the same menus behind the drawer's button at the toolbar's start, New / Shelf / Shaders buttons at its end; the snapshots and shader profile tables edge to edge at their windows' top, and the details, those tables and the settings window's page scroll under the macOS 26 title bar; the disc shelf's drive and Library heading and About's header stay in the macOS title bar's glass, what's under them scrolling blurred to a hard edge (mitsuami's `header` and `header_edge`, 2026-10-11, user); the Flatpak's KDE add-on (2026-10-04) removed on 2026-12-04 (user) · the macOS floor with the AppKit launcher |
+| **M19** the launcher on mitsuami | `tracks/m19-mitsuami-launcher.md` | `launcher-mitsuami/`, ADR-023 | The only launcher since 2026-10-02 (AppKit, WinUI 3, GTK 4, Kirigami with `kde`); every packager ships it as `2ksbox` and checks its window (`LAUNCHER_SHOT`); mitsuami 2.7.0 from crates.io (since 2026-12-27; 2.6.0 from 2026-12-20, with `win32-fallback`: the Win32 controls where the Windows App Runtime is missing; 2.5.4 from 2026-12-10, 2.5.3 from 2026-12-07, 2.5.2 from 2026-12-05, 2.5.1 from 2026-11-24, 2.5.0 from 2026-11-20, 1.3.6 from 2026-10-20; crates.io since 2026-10-16, user; a git `rev` before); on macOS and GTK the machines are the window's sidebar (subtitle, menu, double-click, 250 wide; none in an empty library, whose window opens that much wider and gives the width back to the sidebar with the first machine), the toolbar Start and a group of the machine's Settings / Discs / Snapshots / Clone icons, New and the two libraries in File (GTK's primary menu, in the sidebar's header bar), on Windows (2026-10-11, user) no toolbar buttons but File, Machine and Help as a menu bar in the title bar before the title, as the player's, on KDE (2026-10-11, user) the same menus behind the drawer's button at the toolbar's start, New / Shelf / Shaders buttons at its end; the snapshots and shader profile tables edge to edge at their windows' top, and the details, those tables and the settings window's page scroll under the macOS 26 title bar; the disc shelf's drive and Library heading and About's header stay in the macOS title bar's glass, what's under them scrolling blurred to a hard edge (mitsuami's `header` and `header_edge`, 2026-10-11, user); the Flatpak's KDE add-on (2026-10-04) removed on 2026-12-04 (user) · the macOS floor with the AppKit launcher |
 | **M20** Windows 11 | `tracks/m20-win11.md` | patches 75–77 and `tpm/qemu/` (the libtpms TPM backend), libcrypto and libtpms in `build-deps.sh`, the x86_64 and aarch64 players (`--features qemu-x86_64` / `qemu-aarch64`), `scripts/build-edk2.sh` and `patches/edk2/`, `scripts/build-virtio-win.sh`, `Family::Win11` and `bundle::Arch` in `launcher-core` (with M6), `tools/tpm-qtest.py`, `tools/win11-spike.py` | Resumed 2026-10-10 (user; on hold the day before), its video driver on hold again that day and carried on by M25 (2026-10-16), all of it on `main` (ADR-024; step 5 merged from `track/m20-wddm`, then deleted). Stock Windows 11 installs with no bypass, its TPM 2.0 in QEMU's process (`-tpmdev libtpms`); x64 under KVM on Linux through `2ksbox-player-x86_64`, Windows 11 on Arm under HVF on the Air (`virt` board, our EDK2, virtio-win's ARM64 drivers disc, viogpudo once installed). A new machine starts setup from its disc by itself (2026-10-07): the disk and the drive carry `bootindex`, and the player answers the disc's "Press any key" from the firmware's serial console (`player-core/src/boot_prompt.rs`, `tools/win11-boot-prompt-test.sh`). The Linux tarball and Flatpak ship the x64 player, the macOS app Windows 11 on Arm (hypervisor entitlement); the Windows zip and MSIX carry the x64 player too (the packager boots it to its BIOS). On a Windows host (2026-10-09) the launcher makes the same x64 Windows 11 under WHPX: the libtpms TPM in the MSVC QEMU (patches 88, 89; OpenSSL and libtpms in `build-deps.sh`'s MSVC set), the clipboard's `qemu-vdagent` (spice-protocol there too), our OVMF with Secure Boot and no SMM, which WHPX lacks (`build-edk2.sh x86_64`, built natively with Visual Studio 2022; `patches/edk2/03`), and a guest's own restart working under WHPX (patch 87, `WHvResetPartition`); step 5: M18's WDDM driver on x64, test signed: it loads on build 26100 under WHPX on the PC and DWM composes through it (the player follows our adapter); the shared-target blits (protocol v23), the leaked host contexts and the device churn are fixed; since protocol v24 and driver 0.3.17 (2026-10-09) the taskbar, the tray, window captions and WinUI 3 apps (File Explorer, Notepad) draw as on Basic Display: the first blit into a fresh target kept, ColorFill and system-memory uploads into shared targets on the host, and feature level 9_3 (32-bit DRAW8 indices, the 9_2 caps and formats; `tools/wddm-probe.cpp`); driver 0.3.25 adds the 32-bit user-mode driver for WoW64 (D3DGAME9 32-bit: frame 300 pixel-identical to native DXVK) and flips that wait for the vertical blank (a full-screen game runs through DWM); register set v9's host-side VRAM fill and copy take the paging fills, transfers and present blits off the guest's CPU (uncached under WHPX): windowed D3DGAME9 from ~29 to ~54 frames a second; 2026-10-10 (M24's lessons): DWM had ignored our blank while Basic Display's screen was extended, so the guest agent makes d3dpt-vga's screen the only one, the device's blank follows the host screen's (`host-vblank`, DWM at 13.88 ms on the PC's 144 Hz screen) and each flip is pushed to the player (`flip-push`; the user: "smoother"); then the old artifacts (a hovered menu lost its other rows, window shadows darkened, Explorer flickered): the executor lost the guest's scissor whenever it bound target 0 again (`Ctx::scissor`), and the TDRs: a preemption left out a flip held for the vertical blank (driver 0.3.32); found with the executor's surface log (`D3DPT_SURF_LOG`, doc 15); WHPX resets no longer leave a dead VM (patch 92 sizes the xsave read; the player's Reset runs a paused machine); Explorer's XAML, which never composed in about two of three windows on Direct3D 9, draws since DWM composes through M25's Direct3D 11 driver (WDDM 1.2, 2026-10-17); a big desktop under WHPX (2026-10-23; the user: choppier with the window on a 4K screen) composes at 3840x2160 as at 1920x1080 (DwmFlush p95 18.3 ms, against 26 ms and a 108 ms stall): QEMU patch 99 gives WHPX a real dirty log (every refresh had redrawn the whole frame) and a pushed flip carries only its changed rows (doc 15) · an install through the launcher end to end on the PC, App Review of the hypervisor entitlement (TestFlight runs Windows 11 on Arm since 2026-10-18), `FRAMES` on the host's blank for 98 / XP (the desktop follows the window on our adapter since 2026-10-22: register set v12, the agent applying the driver's custom mode, doc 15) |
 | **M21** QEMU 9.2 to 11.1 | `tracks/m21-qemu-upgrade.md` | the `qemu` submodule pin, `scripts/prepare-qemu.sh`, `scripts/configure-qemu.sh`, `patches/qemu/`, the qemu-3dfx port | Merged to `main` 2026-10-02: QEMU 11.1.2, qemu-3dfx's OpenGL half ported (`patches/qemu-3dfx/`), every TCG patch ported and bit-exact, game A/Bs at or above 9.2. Step 4: Windows (WHPX back for era machines, patch 84) and the Mac (patch 82: Windows 11 on Arm under HVF; App Store, community and Intel apps pass) done; old bundles keep `pc-i440fx-9.2`; the Linux tarball and the Flatpak pass on 11.1 (2026-10-04) · doc 22's numbers, the user's hand test |
 | **M22** the player on mitsuami | `tracks/m22-mitsuami-player.md` | `player-core/` (with M2's and M13's files in it), `player-mitsuami/`, `tools/player-mitsuami-test.sh`, ADR-025 | On `main`. Everything but the window is `player-core`, which `player-mitsuami/` drives. The only player since 2026-10-24, when the winit one (`player/`) was removed with `test.sh` and the tools moved to it (user; step 6); every package's since 2026-10-07 (Windows since 2026-10-03, MSVC, Direct3D 12 present). Checked headless on sway and by hand on Windows. Windows 11 on Arm's desktop (2026-10-08, step 7): the player shows each guest flush (embed v12 `on_flush`), and QEMU patch 86's `sync-ctrl` copies each viogpudo present before the guest draws the next (the user: less choppy); `win11-frames` checks whole frames; each machine's window size is remembered (`--window-state`), which a Windows 11 guest's resolution follows; x64 Windows 11 runs viogpudo too (one `virtio-vga` since 2026-10-22, the driver from its drivers disc, doc 06); a Disc menu (Machine > Disc since 2026-10-20) over the machine's drive and the shared shelf, Machine > Floppy beside it (2026-12-26, user: swap, eject, no shelf; the launcher's Machine, More and context menus have it too; `launcher_core::floppy`), and View > Shader, which swaps the machine's shader profile live, Off included (2026-10-19, step 5; both follow file notifications and the tray's QMP events, no timers; `launcher_core::shelf` and `shader_library`, the bundle from the launcher's `--machine`) · step 2, the pointer, menus and close alert on a real desktop, then X11 / KDE, macOS, step 5's menus by hand off Windows (and the App Store sandbox's disc picks) |
@@ -174,6 +174,14 @@ live in its track doc; fixed things leave this list.
   stretched to 1024x768, `UpdateOverlay` with `DDOVER_SHOW` every frame
   over two surfaces) and reaches its main menu; not yet watched by hand
   for smoothness or sound. Not on the Win98 driver.
+  The scrambled and half-painted desktops it flashed before its videos
+  were its mode switches: a new mode is now black for 750 ms (2026-12-27,
+  `switch-black`, doc 15 "Mode switches do not flash"), checked frame by
+  frame on the Air and by hand (user).
+  The XP driver's line per surface and buffer is off by default since the
+  same day (`log-surfaces=on`, doc 15); the 9x driver still logs its own:
+  the switch is in the NT layer, as `core/` is in the prebuilt WDDM and
+  Win98 drivers' source hashes.
 
 - **NFS Most Wanted: anti-aliasing and shadows** (2026-12-19). Its
   anti-aliasing never stuck: the driver's D3DCAPS3 was 0, the game read
@@ -199,9 +207,10 @@ live in its track doc; fixed things leave this list.
   until SETUP was run again (doc 15 "Shape"; the form's note and the
   manual say it now). With the driver back the menus ran, and a new
   game's first scene went at 1 frame/s: the default board's WDDM segment
-  is 63 MiB, and Windows paged the game's textures every frame. "512 MB
-  of video memory" is offered on Windows 7 too (`Family::takes_vram_512`,
-  447 MiB; the same driver). Then the scenes were black under their
+  is 63 MiB, and Windows paged the game's textures every frame. 512 MB
+  of video memory is offered on Windows 7 too (the form's **Video memory**,
+  `bundle::video_memory_choices`; the fork's `vram_512` checkbox until
+  2026-12-27, still read; 447 MiB; the same driver). Then the scenes were black under their
   captions: the game's last pass grades the picture through two
   32x32x32 lookup volumes, and the user-mode driver's `VolBlt` was a stub,
   so they held zeros. Written after the XP driver's `VOLUMEBLT`
@@ -223,104 +232,6 @@ live in its track doc; fixed things leave this list.
   (`SetRenderTarget`, "todo ... a level or a face"), which this game
   uses, so what it draws into a cube's other faces or a texture's smaller
   levels lands on the first one.
-
-- **Crysis on XP: the crash at a new game, the menu's pointer**
-  (2026-12-19). At its highest settings it closed after the first
-  level's "press any key" (`CryRenderD3D9.dll` +0x6b407 in the user's
-  report), with or without anti-aliasing. Found under `ntsd` on a copy
-  of the user's disk: its four 704 KiB dynamic vertex buffers fail, and
-  its unchecked `Lock` hands `memcpy` a NULL. Two causes, one per board
-  size. With the device's default 128 MiB the DirectDraw heap is 62 MiB
-  and `CreateVertexBuffer` answers `D3DERR_OUTOFVIDEOMEMORY`. With 512
-  MiB the buffers are made but every `Lock` answered
-  `D3DERR_DRIVERINTERNALERROR`: `DdMapMemory` mapped the whole board
-  into the game, and Crysis's 2 GB had no 512 MiB hole ("share video
-  memory failed"). The driver now maps the heap only, at most 256 MiB
-  (`D3DPT_HEAP_MAX`, `core_flip.c`); the machine gets "512 MB of video
-  memory" (`Machine::vram_512`, XP only, off unless picked; the `vram`
-  check). 256 is not a choice: SeaBIOS puts a 256 MiB BAR at
-  0xE0000000, under the OpenGL pass-through's fixed windows at
-  0xEA000000, which hide the command window, so Direct3D never starts
-  (a 512 MiB BAR goes to 0xC0000000). Headless on 512 the level loads
-  and plays on past the key. Its anti-aliasing logged "Cannot
-  create MSAA render-target" and played without it (fixed in the entry
-  below).
-  Its menu pointer was hidden while still and flickered while moving.
-  It is a Windows pointer, 41x39 with per-pixel alpha, not Direct3D's
-  (`SetCursorProperties` is never called): the driver did not claim
-  `GCAPS2_ALPHACURSOR`, so win32k drew it itself into the primary in
-  VRAM, which the host's frames cover except where it had just moved
-  (the executor's "untracked guest pixels"). The driver now claims it
-  and the pointer is the device's sprite (headless: no untracked
-  pixels, "cursor 41x39 hot 3,3 defined"). The driver also claims
-  `D3DCURSORCAPS_COLOR | LOWRES`, as a GeForce does, so a
-  `SetCursorProperties` image of the system pointer's size goes the
-  same way (doc 15 "The hardware cursor"). The user played past the
-  crash on 512 MB, and the videos that played black now play. The
-  driver is not in a guest-tools ISO yet (this host's mingw lacks
-  `-mcrtdll`). The user played the pointer by hand. Loading a saved
-  game from the main menu closed it at about 80 %, in `d3d9.dll`
-  (a `memcpy` to 0x38 from `RESPONSEQUERY`'s parser, called while
-  `CryRenderD3D9` releases its buffers): the level unload ends its event
-  query and deletes it in the same DP2 call, and the driver still wrote
-  the response, for an id the runtime had freed. `DELETEQUERY` now drops
-  it (`core_dp2.c` `resp_drop`; doc 15 "Queries"). Headless the same
-  load reaches "press any key"; played by hand by the user.
-
-- **Crysis on XP: anti-aliasing, High textures** (2026-12-19, branch
-  `fix/crysis-graphics`, on top of the one above). Four faults, each in
-  doc 15's DX9 DDI section:
-  - **Anti-aliasing reset to off.** Crysis renders HDR into
-    A16B16G16R16F and makes its anti-aliased target in that format. The
-    driver claimed no sample counts on the DX9 formats ("Cannot create
-    MSAA render-target"). The render-capable ones now carry them.
-  - **High textures: grey and 2.5 frames/s.** The normal maps are ATI2
-    (3Dc), in the managed pool. The driver offered no ATI2, so every
-    `CreateTexture` failed and the streamer re-read the texture every
-    frame. The driver now offers ATI2 with `PIXELSIZE` (8 bits a texel),
-    without which `d3d9.dll` makes only DEFAULT-pool textures of it.
-  - **Bands across the ground**, which looked like shadows. Both
-    pitches of an ATI2 texture are the width, but the data is packed
-    block rows: the runtime's system-memory copy (the driver's TEXBLT)
-    and DXVK's lock (the executor's upload). Both now copy it packed;
-    a guest program drawing a known BC5 pattern reads back every block.
-  - **The texture quality shown as Custom.** Crysis sets its cloud atlas
-    to High's 32 only when DirectDraw's total video memory is above
-    256 MB, and the heap is capped there. `DdGetAvailDriverMemory` now
-    counts the rest of a 512 MB board too: the total is
-    510 MB (its free memory: doc 15 "The texture pool").
-  Headless at High textures and 4x anti-aliasing the first level's save
-  plays at 50-56 frames/s and `sys_RestoreSpec test` finds the texture
-  group at its spec. Played by hand by the user. Needs both the new
-  driver and the new executor.
-
-- **Crysis on XP: 8x anti-aliasing slow, rainbow reflections**
-  (2026-12-21, branch `crysis-msaa-blits`; doc 15 "Blits", "Surfaces").
-  At 8x the first level's save played at 23-25 frames/s at 1024x768 and
-  now plays at the 60 Hz limit, as without anti-aliasing (headless, KVM,
-  RTX 5080 Laptop): every resolve of a multisampled target was done by
-  the driver in guest memory and is now the host's.
-  Changing the texture quality in a level left rainbow patches on wet
-  sand and water: the reflection cube's smaller copy was never filled
-  (its system-memory faces were not registered). DXT copies under 4
-  texels failed to be created on the host at every bind, a TEXBLT took
-  the wrong levels once the width was 1, and an ATI2 texture's levels
-  under 4x4 were never written. All are fixed, with the suite's new
-  `guest-blits`. That stage has not run whole on this machine (no
-  mtools); `D9CTEST -blits` (37 cases) and the DX8 probes were run by hand on an XP copy. Needs both the new driver
-  and the new executor. The user played it (2026-12-21): both gone, but
-  High textures with 8x dropped at the red flare and while shooting.
-  That was the 256 MB heap, full of render targets (170 MB at 1024x768),
-  so d3d9.dll evicted and sent again up to 1 GB in five seconds. The
-  driver now keeps those targets and the managed textures in the 192 MB
-  above the heap (doc 15 "The texture pool"): on the user's save, 60 Hz
-  while turning and firing, and at 1280x1024 with 8x 60 frames/s instead
-  of 8-20. The user played that too (2026-12-22): no drops. `msaatest`
-  has two new cases (`CopyRects` from targets an application cannot lock).
-  The small white dots between far palms at Low textures are the game's:
-  `r_TexAtlasSize` goes from 1024 to 512 in the level, no texture is made
-  again, and the palms' sprites are read at the new size from the old
-  atlas until the device is reset (toggle anti-aliasing, or restart).
 
 - **Scarface on XP: dark patches of shadow on the characters** (2026-12-22,
   user; doc 15 "A back buffer's alpha"). A full-screen A8R8G8B8 back
@@ -424,6 +335,33 @@ live in its track doc; fixed things leave this list.
   are saved every 5 s since, and the next such exit writes every thread's
   stack to `player.log` (doc 11 "A QEMU that does not shut down"): read
   the `qemu` thread's first.
+
+- **Crysis on XP** (2026-12-19 to 12-22; the reasons are in doc 15). It
+  needs a 512 MiB board (**Video memory** on the machine form's Display
+  page, doc 07; `vgamem_mb=512`), plus the new driver and the new
+  executor. Not 256: that BAR lands at 0xE0000000,
+  under the OpenGL pass-through's fixed windows, which hide the command
+  window. Fixed, all in the driver and the executor:
+  - the crash at a new game: the default board's 62 MiB heap has no room
+    for its vertex buffers, and on 512 the view of the whole board did
+    not fit in its address space (`D3DPT_HEAP_MAX`);
+  - the menu's pointer, hidden while still (`GCAPS2_ALPHACURSOR`);
+  - the crash loading a save from the main menu (`DELETEQUERY`,
+    `resp_drop`);
+  - anti-aliasing that reset to off (MSAA on the DX9 formats), High
+    textures grey at 2.5 frames/s (ATI2), the quality shown as Custom
+    (`DdGetAvailDriverMemory`);
+  - 8x anti-aliasing at 23-25 frames/s, now at the 60 Hz limit
+    (StretchRect on the host), its drops while shooting (the texture
+    pool), and rainbow reflections after a texture quality change (small
+    DXT and cube levels).
+
+  Played by hand on Linux (KVM, RTX 5080 Laptop). The `guest-blits` check
+  is new; it was run by hand (`D9CTEST -blits`), not in the guest stage.
+  The small white dots between far palms at Low textures are the game's:
+  `r_TexAtlasSize` goes from 1024 to 512 in the level and the palms'
+  sprites are read at the new size from the old atlas until the device is
+  reset.
 
 - **Vice City slow on a Windows host on 1.3.0** (the user, 2026-12-16).
   On the Mac the 1.3.0 slowdown was KosmicKrisp (Mesa patch 02), which a
@@ -639,10 +577,14 @@ tracks, plus the items no track owns.
     `agent`); publish them from the PC, then fill in the manifest's two
     `sha256`.
 9a. **M19, the launcher on mitsuami.** The flip is done (2026-10-02);
-    mitsuami is the crates.io release 2.6.0 (since 2026-12-20: a Win32
+    mitsuami is the crates.io release 2.7.0 (since 2026-12-27; macOS'
+    `Group` cards not seen on the Mac yet; since 2.6.0 a Win32
     backend, which the launcher and the player build with
     `win32-fallback`, so a PC without the Windows App Runtime gets the
     classic controls; `MITSUAMI_BACKEND=winui` / `=win32` picks one;
+    since 2026-12-26 also an unpackaged start before Windows 11 24H2
+    (issue #13) and one after a start that WinUI crashed,
+    `launcher-core/src/toolkit.rs`; run on the PC, 22H2 itself not yet;
     2.5.4 from 2026-12-10: a WinUI
     check box with no label is just the box, which took the gap out of
     the shader editor's parameters; 2.5.3 from 2026-12-07, WinUI's
