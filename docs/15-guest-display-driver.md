@@ -1073,7 +1073,8 @@ Protocol v8 gives a 1997 title the following.
   system-memory texture. `IDirect3DTexture::Load` then swaps that handle
   with its video-memory twin's and never says the palette again, so the
   executor keeps it until the handle is registered (`pal_early`) and
-  drops it when the handle is released.
+  drops it when the handle is released. A handle outside the WDDM
+  driver's SCOPE gets nothing kept.
 - **A texture format's entry carries `DDSCAPS_TEXTURE`** (`DDSD_CAPS |
   DDSD_PIXELFORMAT`). Direct3D Retained Mode hands the enumerated
   `DDSURFACEDESC` to `CreateSurface` as it is. Without the cap it asked

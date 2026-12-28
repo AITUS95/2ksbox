@@ -3132,6 +3132,7 @@ struct Dp2 {
                     tr("palette %u (flags 0x%x) on surface %u%s", ph, fl, sh, s ? "" : " (unknown)");
                     if (d.pal_lines < 48) { d.pal_lines++; x.log("ddi: dp2: SETPALETTE palette %u flags 0x%x on surface %u%s", ph, fl, sh, s ? "" : " (unknown)"); }
                     if (!s) {
+                        if (!sh || !x.named(sh)) continue;      /* another process's handle: nothing is kept for it */
                         if (d.pal_early.size() < MAX_PALETTES || d.pal_early.count(sh)) d.pal_early[sh] = { ph, (fl & 0x2000) != 0 };
                         if (d.warn_once(0xd0000)) x.log("ddi: dp2: SETPALETTE on unknown surface %u: kept until it has one", sh);
                         continue;

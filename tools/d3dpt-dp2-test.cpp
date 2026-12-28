@@ -1948,6 +1948,28 @@ int main(int argc, char **argv) {
         CHECK(hr == 0, "scope closed: the texture binds again (0x%08x)", hr);
         hr = query_again(0x51000002);
         CHECK(hr != 0, "the WDDM driver's query under a live one's handle is refused (0x%08x)", hr);
+        /* a palette for a handle with no surface yet: kept in scope, not from outside it */
+        const uint32_t H_LATER = 998;
+        for (int y = 0; y < TEX; y++)
+            for (int x = 0; x < TEX; x++) vram[TEXP8_OFF + y * TEXP8_PITCH + x] = 0;
+        for (bool in : { false, true }) {
+            if (in) scope({ H_RT, H_LATER }, true); else scope({ H_RT }, true);
+            Dp2Buf set; set.update_palette(79, 0, { 0xffff0000u }); set.set_palette(79, 1, H_LATER);
+            hr = send_dp2(&enc, set, vtx);
+            scope({}, false);
+            vram_surface(&enc, H_LATER, TEXP8_OFF, TEX, TEX, TEXP8_PITCH, D3DFMT_P8, D3DPT_VS_TEXTURE);
+            Dp2Buf use;
+            use.clear(D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, CLEAR_COLOR, 1.0f);
+            use.tss(0, 0, H_LATER); use.tss(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1); use.tss(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+            use.set_vs(FVF_TLVERTEX);
+            use.draw8(4, 2, FVF_TLVERTEX, std::vector<tlv>(vtx.begin(), vtx.begin() + 6));
+            use.tss(0, 0, 0);
+            hr |= send_dp2(&enc, use, vtx);
+            hr |= readback(&enc, H_RT);
+            CHECK(hr == 0 && near_(px(104, 84), in ? 0xff0000 : 0x000000, 2), "%s: a palette for a surface to come is %s (0x%08x, 0x%06x)",
+                  in ? "in scope" : "out of scope", in ? "kept" : "not", hr, px(104, 84));
+            { d3dpt_handle *h = (d3dpt_handle *)d3dpt_enc_cmd(&enc, D3DPT_OP_VRAM_RELEASE, sizeof *h, 0); h->handle = H_LATER; }
+        }
         uint32_t x8 = back_alpha(364, 0);
         CHECK(x8 == 0xff203040u, "the WDDM driver's X8R8G8B8 is one: its copy is opaque (0x%08x)", x8);
     }
