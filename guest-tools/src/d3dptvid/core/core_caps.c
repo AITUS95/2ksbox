@@ -294,7 +294,13 @@ void d3d_caps_init(d3dpt_core *p)
     }
     for (i = 0; i < d3d_texformats_n; i++) {
         d3d_texformats[i].dwSize = sizeof(DDSURFACEDESC);
-        d3d_texformats[i].dwFlags = DDSD_PIXELFORMAT;
+        /* A texture, said as a real driver says it. Direct3D Retained Mode
+         * hands the entry it picked straight to CreateSurface and adds only
+         * the size: without the cap it got a plain surface in the screen's
+         * format, its palette was refused, and every model was drawn white
+         * (Final Racing, doc 15). */
+        d3d_texformats[i].dwFlags = DDSD_CAPS | DDSD_PIXELFORMAT;
+        d3d_texformats[i].ddsCaps.dwCaps = DDSCAPS_TEXTURE;
     }
     g->dwNumTextureFormats = d3d_texformats_n;
     g->lpTextureFormats = d3d_texformats;

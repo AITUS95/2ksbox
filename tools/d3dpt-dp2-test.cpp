@@ -1052,7 +1052,32 @@ int main(int argc, char **argv) {
         CHECK(hr == 0x88760BB8u, "UPDATEPALETTE beyond 256 entries -> D3DERR_COMMAND_UNPARSED (0x%08x)", hr);
         Dp2Buf p4; p4.set_palette(77, 1, 999); p4.draw8(6, 4, FVF_TLVERTEX, std::vector<tlv>(vtx.begin() + 6, vtx.begin() + 12));
         hr = send_dp2(&enc, p4, vtx);
-        CHECK(hr == 0, "SETPALETTE on an unknown surface: ignored (0x%08x)", hr);
+        CHECK(hr == 0, "SETPALETTE on an unknown surface: not refused (0x%08x)", hr);
+        /* ... and kept until the handle has a surface: IDirect3DTexture::Load
+         * swaps the handles of a system-memory texture, which only the
+         * runtime knows and which got the palette, and its video-memory twin
+         * (Final Racing, through Direct3D Retained Mode). Released, the
+         * handle's next surface starts without one */
+        const uint32_t H_LOADED = 999;
+        auto draw_loaded = [&]() {
+            Dp2Buf p5;
+            p5.clear(D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, CLEAR_COLOR, 1.0f);
+            p5.tss(0, 0, H_LOADED);
+            p5.draw8(4, 2, FVF_TLVERTEX, quad);
+            p5.tss(0, 0, 0);
+            uint32_t r = send_dp2(&enc, p5, vtx);
+            return r | readback(&enc, H_RT);
+        };
+        vram_surface(&enc, H_LOADED, TEXP8_OFF, TEX, TEX, TEXP8_PITCH, D3DFMT_P8, D3DPT_VS_TEXTURE);
+        hr = draw_loaded();
+        CHECK(hr == 0 && near_(px(104, 84), 0xff0000, 2) && near_(px(124, 84), 0x00ffff, 2) && near_(px(144, 84), 0x0000ff, 2),
+              "a palette set before the surface was registered: 0x%06x 0x%06x 0x%06x", px(104, 84), px(124, 84), px(144, 84));
+        { d3dpt_handle *h = (d3dpt_handle *)d3dpt_enc_cmd(&enc, D3DPT_OP_VRAM_RELEASE, sizeof *h, 0); h->handle = H_LOADED; }
+        vram_surface(&enc, H_LOADED, TEXP8_OFF, TEX, TEX, TEXP8_PITCH, D3DFMT_P8, D3DPT_VS_TEXTURE);
+        hr = draw_loaded();
+        CHECK(hr == 0 && near_(px(104, 84), 0x000000, 2) && near_(px(144, 84), 0x020202, 2),
+              "released, the handle's next surface has no palette: 0x%06x 0x%06x", px(104, 84), px(144, 84));
+        { d3dpt_handle *h = (d3dpt_handle *)d3dpt_enc_cmd(&enc, D3DPT_OP_VRAM_RELEASE, sizeof *h, 0); h->handle = H_LOADED; }
     }
 
     /* --- the rest of DX8's texture formats (FMTTEST's, without the DXTs):
