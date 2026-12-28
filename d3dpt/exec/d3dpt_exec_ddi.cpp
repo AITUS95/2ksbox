@@ -363,6 +363,12 @@ struct Ddi {
      * alpha test is forced on for its key (the app's own alpha test state
      * is restored when it is not) */
     std::unordered_map<uint32_t, Palette> palettes;
+    /* SETPALETTE on a handle with no surface here (a system-memory
+     * texture): {palette, pal_alpha}, kept until the handle gets one. The
+     * runtime's IDirect3DTexture::Load exchanges a system-memory texture's
+     * handle with its video-memory twin's, and says the palette only once,
+     * before that (doc 15 "Palettized textures and colour keying") */
+    std::unordered_map<uint32_t, std::pair<uint32_t, bool>> pal_early;
     /* the surface handle bound at each sampler: the 16 pixel samplers
      * (DX9's ps 2.0 has 16, the fixed function 8), then the displacement
      * map sampler and the four vertex samplers (D3DDMAPSAMPLER 256 and
@@ -3125,7 +3131,12 @@ struct Dp2 {
                     VramSurf *s = surf_named(x, sh);
                     tr("palette %u (flags 0x%x) on surface %u%s", ph, fl, sh, s ? "" : " (unknown)");
                     if (d.pal_lines < 48) { d.pal_lines++; x.log("ddi: dp2: SETPALETTE palette %u flags 0x%x on surface %u%s", ph, fl, sh, s ? "" : " (unknown)"); }
-                    if (!s) { if (d.warn_once(0xd0000)) x.log("ddi: dp2: SETPALETTE on unknown surface %u", sh); continue; }
+                    if (!s) {
+                        if (!sh || !x.named(sh)) continue;      /* another process's handle: nothing is kept for it */
+                        if (d.pal_early.size() < MAX_PALETTES || d.pal_early.count(sh)) d.pal_early[sh] = { ph, (fl & 0x2000) != 0 };
+                        if (d.warn_once(0xd0000)) x.log("ddi: dp2: SETPALETTE on unknown surface %u: kept until it has one", sh);
+                        continue;
+                    }
                     if (s->palette != ph || s->pal_alpha != ((fl & 0x2000) != 0)) { s->palette = ph; s->pal_alpha = (fl & 0x2000) != 0; s->dirty = true; }
                 }
                 break;
@@ -4173,6 +4184,12 @@ static bool exec_ddi_op_(Batch &b, const d3dpt_cmd *c)
         if (!s.tex && !s.rt && !s.cube && !s.vol) s.dirty = true;
         uint32_t old_off = s.d.offset;
         s.d = nd;
+        if (auto early = d.pal_early.find(a->handle); early != d.pal_early.end()) {
+            s.palette = early->second.first;
+            s.pal_alpha = early->second.second;
+            s.dirty = true;
+            d.pal_early.erase(early);
+        }
         s.levels.assign(lv, lv + nlv);
         s.depth = depth;
         s.slice = slice;
@@ -4251,6 +4268,7 @@ static bool exec_ddi_op_(Batch &b, const d3dpt_cmd *c)
         auto *a = body<d3dpt_handle>(c, 0, b); if (!a) return true;
         exec_d11_vram_release(x, a->handle);
         if (!x.ddi) return true;
+        x.ddi->pal_early.erase(a->handle);
         auto it = x.ddi->surfs.find(a->handle);
         if (it == x.ddi->surfs.end()) return true;
         sev(x, it->second, "released");

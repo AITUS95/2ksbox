@@ -1069,6 +1069,17 @@ Protocol v8 gives a 1997 title the following.
   host inside the DP2 stream as `SETPALETTE` (palette handle, flags with
   `DDRAWIPAL_ALPHA` 0x2000 when `peFlags` are alpha, surface handle) and
   `UPDATEPALETTE` (handle, start, count, entries), in DX7 and DX8 alike.
+  A `SETPALETTE` may name a handle the host has no surface for: a
+  system-memory texture. `IDirect3DTexture::Load` then swaps that handle
+  with its video-memory twin's and never says the palette again, so the
+  executor keeps it until the handle is registered (`pal_early`) and
+  drops it when the handle is released. A handle outside the WDDM
+  driver's SCOPE gets nothing kept.
+- **A texture format's entry carries `DDSCAPS_TEXTURE`** (`DDSD_CAPS |
+  DDSD_PIXELFORMAT`). Direct3D Retained Mode hands the enumerated
+  `DDSURFACEDESC` to `CreateSurface` as it is. Without the cap it asked
+  for a plain 8-bit surface, got `DDERR_INVALIDPIXELFORMAT`, and drew
+  every model white (Final Racing, 2026-12-28).
 - **The host expands both to A8R8G8B8.** DXVK has no P8 and a key needs
   alpha, so a P8 or keyed texture's host object is A8R8G8B8.
   `upload_texture` converts texel by texel: the palette colour, alpha
@@ -1092,7 +1103,8 @@ Protocol v8 gives a 1997 title the following.
   draw loses the fade (rare under the DX7 SDK's semantics).
 - **Tests.** `d3dpt-dp2-test` covers a P8 texture through a palette, an
   entry changed under a bound texture, a keyed checker with 41 on and
-  off, the app's own alpha test winning, and hostile palettes.
+  off, the app's own alpha test winning, a palette set before its surface
+  was registered, and hostile palettes.
   `DRIVER\CKTEST.EXE` runs through the DX7 API (`xp-driver-test.sh
   <image> cktest`).
 

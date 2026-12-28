@@ -1,4 +1,4 @@
-# 0. Status and how to resume (updated 2026-12-27)
+# 0. Status and how to resume (updated 2026-12-28)
 
 The handoff for a new session: the tracks and what each owns, where each
 area stands, the everyday commands, open threads, next steps and the
@@ -166,6 +166,21 @@ live in its track doc; fixed things leave this list.
   - Also: D3DGAME8 ignores Windows' shutdown (it quits only on
     `WM_DESTROY` or Escape).
 
+- **Final Racing (Cyber Space 2001) on XP: white cars and track, a
+  flickering pointer and flickering bars** (2026-12-28, on
+  `fix/final-racing`; Direct3D Retained Mode, execute buffers). The white
+  models were ours, twice: the texture formats came without
+  `DDSCAPS_TEXTURE`, and a palette set on a system-memory texture was lost
+  (doc 15 "Palettized textures and colour keying"). XP guests need SETUP
+  run again. The other two are the game's own on XP. It leaves and enters
+  640x480 before each race, and Windows erases its window in the class's
+  black brush after the bars were drawn once on each page: GDI, a win32k
+  fill of page 0, found with a hardware watchpoint. The old-games.ru frame
+  limiter (`fpslimit.dll`, 15 fps) waits in the menus while the arrow is
+  erased, so it showed in 24 of 120 shots; at 60 fps the race crashes.
+  Both are settled in the user's copy of the four EXEs (no class brush,
+  the menus' wait moved after the arrow is drawn: 118 of 120 shots, the
+  bars in 680 of 680), nothing of it in the repo.
 - **The Godfather's FMVs on the video overlay** (2026-12-18). The game
   closed before its first video on an adapter with no overlay; XP's
   driver now offers one (doc 15 "The video overlay"), checked by OVLTEST
