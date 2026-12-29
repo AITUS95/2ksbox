@@ -2584,6 +2584,48 @@ bool exec_d11_gdi(Batch &b, const d3dpt_cmd *c)
     return true;
 }
 
+/* What a context gets whose host device was lost: nothing is run, and a
+ * query's answer is D3DDDIERR_DEVICEREMOVED, the runtime's word for it,
+ * so the guest driver can report the device removed and the program (DWM
+ * too) makes a new one, whose context is a new one here. */
+void dead_op(Batch &b, const d3dpt_d11 *a)
+{
+    const uint32_t removed = 0x88760870u;       /* D3DDDIERR_DEVICEREMOVED */
+    const uint8_t *p = (const uint8_t *)(a + 1), *end = p + a->bytes;
+    while (p + sizeof(d3dpt_d11_tok) <= end) {
+        const d3dpt_d11_tok *t = (const d3dpt_d11_tok *)p;
+        if (t->size < sizeof(*t) || t->size % 4 || t->size > (uint32_t)(end - p)) { b.err = D3DPT_ERR_MALFORMED; return; }
+        if (t->op == D3DPT_D11_QUERY_GET) {
+            d3dpt_ret *ret = b.slot(a->ret_off, 0);
+            if (ret) ret->hr = removed;
+            return;
+        }
+        p += t->size;
+    }
+}
+
+/* The host's Direct3D 11 device was lost: the GPU or its driver refused a
+ * submission (KosmicKrisp's command buffer over macOS's limit, 2026-12-28),
+ * hung or was reset. Everything on it is gone, so it is replaced, the
+ * contexts that were on it answer as removed (dead_op), and the scanout
+ * ring is imported again. */
+void exec_d11_check_lost(Exec &x)
+{
+    D11 *d = d11_of(x);
+    if (!d || !d->dev) return;
+    HRESULT hr = d->dev->GetDeviceRemovedReason();
+    if (SUCCEEDED(hr)) return;
+    x.log("d11: the host's Direct3D 11 device was lost (0x%08x): %zu contexts and %zu resources gone with it", (unsigned)hr,
+          d->ctxs.size(), d->res.size());
+    for (auto &kv : d->ctxs) x.d11_dead.insert(kv.first);
+    exec_d11_release(x);
+    if (!d11(x)) { x.log("d11: no new device after the loss"); return; }
+    if (!x.ring_handles.empty()) {
+        std::vector<void *> h = x.ring_handles;
+        exec_d11_ring(x, h.data(), (int)h.size(), x.ring_w, x.ring_h);
+    }
+}
+
 bool exec_d11_op(Batch &b, const d3dpt_cmd *c)
 {
     Exec &x = b.x;
@@ -2596,6 +2638,7 @@ bool exec_d11_op(Batch &b, const d3dpt_cmd *c)
         if (warned++ == 0) x.log("d11: a Direct3D 11 record and no Direct3D 11 device: dropped");
         return true;
     }
+    if (x.d11_dead.count(a->ctx)) { dead_op(b, a); return true; }
     D11Ctx *ctx = enter(x, *d, a->ctx);
     if (!ctx) { b.err = D3DPT_ERR_HOST; return true; }
     Run r{ x, *d, *ctx };
@@ -2980,6 +3023,7 @@ void exec_d11_scanout_vram(Exec &x, uint32_t page)
  * objects; true if it was one of this side's */
 bool exec_d11_ctx_destroy(Exec &x, uint32_t ctx)
 {
+    if (x.d11_dead.erase(ctx)) return true;
     D11 *d = d11_of(x);
     if (!d) return false;
     auto it = d->ctxs.find(ctx);
@@ -2996,7 +3040,10 @@ bool exec_d11_ctx_destroy(Exec &x, uint32_t ctx)
 
 void exec_d11_release(Exec &x)
 {
-    D11 *&d = d11_of(x);
+    /* detached first: a release that throws (a lost device's) leaks, and
+     * never leaves a half-released one for the next batch */
+    D11 *d = d11_of(x);
+    d11_of(x) = nullptr;
     if (!d) return;
     if (d->ctx && d->idle) d->ctx->SwapDeviceContextState(d->idle, nullptr);
     if (d->ctx) ring_drop(*d);
@@ -3012,7 +3059,6 @@ void exec_d11_release(Exec &x)
     if (d->ctx) d->ctx->Release();
     if (d->dev) d->dev->Release();
     delete d;
-    d = nullptr;
 }
 
 } // namespace d3dpt

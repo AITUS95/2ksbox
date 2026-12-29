@@ -75,9 +75,17 @@ esac
 # use a machine of the user's: read only, booted through an overlay
 DATA_DIR="$HOME/.local/share/2ksbox"
 [ "$OS" = Windows ] && DATA_DIR="$(cygpath -F 26)/2ksbox/data"   # CSIDL_APPDATA: MSYS2 started from another shell may have no APPDATA
+# macOS: the launcher's folder, and the machines folder the user moved the
+# library to, which library.txt beside it names
+MOVED=
+if [ "$OS" = Darwin ]; then
+  DATA_DIR="$HOME/Library/Application Support/2ksbox"
+  [ -f "$DATA_DIR/library.txt" ] && MOVED="$(head -1 "$DATA_DIR/library.txt")"
+  [ -d "$MOVED" ] || MOVED=
+fi
 # where WINXP_MACHINE and WIN98_DX9_MACHINE are looked up: the launcher's
 # default machines folder, or MACHINES_DIR (a library the user moved)
-MACHINES="${MACHINES_DIR:-$DATA_DIR/machines}"
+MACHINES="${MACHINES_DIR:-${MOVED:-$DATA_DIR/machines}}"
 QSYS=$QDIR/qemu-system-i386; QIMG=$QDIR/qemu-img; QIO=$QDIR/qemu-io
 # QMP piped into `-qmp stdio`: QEMU on Windows answers only the first line
 # from a pipe, so there it goes through a loopback port (tools/qmp-pipe.py)
@@ -3574,8 +3582,28 @@ host_stage() {
         run_check d3dpt-gdi d3dpt-gdi.log build/win/d3dpt-gdi-test.exe || true
       fi
     else fail_note d3dpt-dp2 "(build)"; fi
+    # A Direct3D 11 device lost in the middle of a readback (DXVK patch 23,
+    # exec_d11_check_lost): the batch returns, the old context hears it, a
+    # new one draws. It hung Windows 11 on Arm whole (track M25).
+    if [ "$OS" = Windows ]; then
+      skip d3d11-lost "Linux and macOS (setenv, alarm)"
+    elif c++ -std=c++17 -O2 -o build/d3d11-lost-test tools/d3d11-lost-test.cpp -ldl; then
+      run_check d3d11-lost d3d11-lost.log build/d3d11-lost-test || true
+    else fail_note d3d11-lost "(build)"; fi
   else
     skip d3dpt-dp2 "needs $D3DPT_EXEC_LIB and $D3DPT_DXVK_LIB"
+    skip d3d11-lost "needs $D3DPT_EXEC_LIB and $D3DPT_DXVK_LIB"
+  fi
+
+  # More render passes in one Vulkan command buffer than Metal takes in one
+  # of its own (Mesa patch 05), each pixel checked. A Mac's: elsewhere the
+  # driver is the host's, not ours.
+  if [ "$OS" = Darwin ] && [ -f build/kosmickrisp/out/share/vulkan/icd.d/kosmickrisp.json ]; then
+    if cc -std=c11 -O2 -Ithird_party/dxvk/include/vulkan/include -o build/vk-pass-limit-test tools/vk-pass-limit-test.c; then
+      run_check vk-pass-limit vk-pass-limit.log build/vk-pass-limit-test || true
+    else fail_note vk-pass-limit "(build)"; fi
+  else
+    skip vk-pass-limit "macOS with our KosmicKrisp (scripts/build-kosmickrisp.sh)"
   fi
 
   # The executor in another process, on Wine (docs/tracks/m15-wine-executor.md,
@@ -3650,6 +3678,9 @@ host_stage() {
     # a window for the length of the run.
     local flags=(-I"$DX" -I"$DX/windows" -I"$DX/directx" -Lbuild/dxvk/src/d3d9 -ldxvk_d3d9 \
                  -Wl,-rpath,"$ROOT/build/dxvk/src/d3d9")
+    # clang fuses a*b+c on an Arm host, and the scene's vertices then differ
+    # in the last bit from the guest's x86 ones (100 pixels off by one)
+    flags+=(-ffp-contract=off)
     local nat=../
     if [ "$OS" = Windows ]; then
       nat=../test-bin/; mkdir -p build/test-bin
@@ -3841,7 +3872,6 @@ guest_stage() {
   # an installed launcher machine (WIN11_FRAMES_MACHINE, default the
   # library's win11); skips without one or without W11_PASSWORD.
   run_check win11-frames win11-frames.log tools/win11-frames-test.py ${WIN11_FRAMES_MACHINE:+"$WIN11_FRAMES_MACHINE"} || true
-  case "$OS" in Linux|Windows) ;; *) skip_guest "Linux and Windows only for now (mtools)"; return;; esac
   for t in mcopy mmd mformat; do command -v $t >/dev/null || { skip_guest "needs $t (mtools)"; return; }; done
   [ -f "$img" ] || { skip_guest "no XP image at $img (WINXP_IMG)"; return; }
   [ -n "$iso" ] && [ -f "$iso" ] || { skip_guest "no guest-tools ISO (guest-tools/build-wrappers.sh)"; return; }
@@ -3932,7 +3962,10 @@ guest_stage() {
   # check should not be able to perturb an established one by running
   # before it.
   local pad98="${WIN98_PAD_MACHINE:-claude98}"
-  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && [ -x $PLAYER ]; then
+  if [ "$OS" = Darwin ]; then   # XQuartz sets DISPLAY
+    skip pad-guest-xp "not on a Mac yet"
+    skip pad-guest-98 "not on a Mac yet"
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && [ -x $PLAYER ]; then
     run_check pad-guest-xp pad-guest-xp.log python3 tools/pad-guest-test.py xp "$img" || true
     # ...and on Windows 98, which is a *machine* rather than an image: the
     # pad's driver has to have been bound once (98 asks for its own source
@@ -3966,14 +3999,15 @@ win98_checks() { # the Win98 driver's Direct3D (M16 step 5): its own boots, what
   # Win98's DirectDraw cannot read a float target back, so they read
   # through a null pointer, which Win98's null page faults (patch 106).
   log "win98 checks"
-  if { [ "$OS" != Linux ] && [ "$OS" != Windows ]; } || ! command -v mcopy >/dev/null || [ ! -x $QSYS ] || [ ! -f "$D3DPT_EXEC_LIB" ] \
+  if ! command -v mcopy >/dev/null || [ ! -x $QSYS ] || [ ! -f "$D3DPT_EXEC_LIB" ] \
      || [ ! -f "$OUT/g9-native.bmp" ]; then
-    skip win98-dx9 "Linux, mtools, build/qemu, the executor and the host stage's native frames first"
+    skip win98-dx9 "needs mtools, build/qemu, the executor and the host stage's native frames first"
     skip win98-winetest "the same"
     skip win98-cursors "the same"
     return
   fi
-  local m98="${WIN98_DX9_MACHINE:-base98-br}"
+  local m98=base98-br; [ "$OS" = Darwin ] && m98=base98-us   # the Air's
+  m98="${WIN98_DX9_MACHINE:-$m98}"
   local d98="$MACHINES/$m98/disk.qcow2"
   # win98-dx9 needs only the machine; Wine's tests are win98-winetest's
   if [ -f "$d98" ]; then
@@ -3993,7 +4027,9 @@ win98_checks() { # the Win98 driver's Direct3D (M16 step 5): its own boots, what
   # `win98-cursors`: the guest's standard cursors recognised by their
   # pixels, so the player shows the host's own (tools/win98-cursor-test.sh,
   # in a private headless sway; about 5 minutes more).
-  if [ -f "$d98" ] && [ -x "$PLAYER" ]; then
+  if [ "$OS" = Darwin ]; then
+    skip win98-cursors "needs sway (Linux)"
+  elif [ -f "$d98" ] && [ -x "$PLAYER" ]; then
     run_check win98-cursors win98-cursors.log env RAW="$OUT/w98.raw" OUT="$OUT/w98cursor" \
       tools/win98-cursor-test.sh "$d98" || true
     want win98-cursors && grep "^recognised" "$OUT/win98-cursors.log" | sed 's/^/     /'
