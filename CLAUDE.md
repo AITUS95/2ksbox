@@ -50,7 +50,7 @@ Detail in each one's ADR (`docs/10-decisions.md`) or design doc.
   `com.2ksbox.2ksbox-community` (Apple forbids the underscore; the
   registered App IDs, fixed forever once shipped).
 - **QEMU is the base** (ADR-001): our fork as a **patch queue** on the
-  pinned submodule (v11.1.2 + our port of qemu-3dfx, track M21). Not VMware, VirtualBox or 86Box
+  pinned submodule (v11.1.4 + our port of qemu-3dfx, track M21). Not VMware, VirtualBox or 86Box
   as a base (86Box's Voodoo 2 code is vendored as one device, below).
 - **QEMU runs in-process** (`libqemu-embed-<target>`, `embed/`) for
   latency (ADR-002).
@@ -86,7 +86,10 @@ Detail in each one's ADR (`docs/10-decisions.md`) or design doc.
 - **Binaries only through app stores; GitHub is source only** (ADR-028,
   user decision 2026-10-06): no release binaries, DMG, Windows zip,
   Linux tarball, Flatpak or AppImage published by the project, Linux
-  included; never propose one. Building from source stays supported,
+  included; never propose one. The user may ask from time to time to
+  upload binaries to GitHub: do it, with a reminder that the ADR still
+  says GitHub gets none, and no suggestion to change the ADR (user,
+  2026-12-28). Building from source stays supported,
   the packaging scripts stay public, and distributions or the community
   may package it. "2ksbox" is a trademark of Roboport Tecnologia (David
   Rios Gomes Ltda), `TRADEMARKS.md`; the GPL covers the code, not the

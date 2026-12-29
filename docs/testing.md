@@ -55,7 +55,7 @@ days behind a green `host`.
 Environment: `WINXP_IMG` (`~/vms/winxp.qcow2`; on Windows `WINXP_MACHINE`,
 below), `GUEST_ISO` (newest `guest-tools/out/guest-tools-3dfx-*.iso`),
 `D3D_GOLDEN_BUDGET` (1200), `WIN98_PAD_MACHINE` (`claude98`),
-`WIN98_DX9_MACHINE` (`base98-br`: the launcher machine the Win98 checks
+`WIN98_DX9_MACHINE` (`base98-br`, on a Mac `base98-us`: the launcher machine the Win98 checks
 copy), `MACHINES_DIR` (where those two machines are looked up; the
 launcher's default machines folder unset, e.g. `D:/vms` for a library
 moved there), `WIN7_ISO` (the `win7-aero` check's install disc; unset, it
@@ -165,6 +165,18 @@ What differs from Linux, so a failure there reads right:
   QEMU there (`build/win/qemu-msvc/qemu-system-i386.exe`): only it has the
   TPM (patch 88).
 
+### On a Mac
+
+The XP checks, `win98-dx9` and `win98-winetest` run on macOS too, under
+TCG. `tools/guestwait.sh` gives every tool the Vulkan loader, KosmicKrisp
+and the executor, which SIP would strip from the environment on the way.
+The machines are looked up in the launcher's data dir, or in the folder
+`library.txt` there names when the user moved the library. The native
+reference scenes are built with `-ffp-contract=off`: clang fuses
+multiply-adds on Arm, and `guest-G9=native` then differed from the
+guest's x86 frame by one level in 100 pixels. SKIPs that stay:
+`win98-cursors` (sway) and `pad-guest-xp` / `pad-guest-98`.
+
 ### Host-stage checks
 
 | Check | What it proves |
@@ -213,7 +225,7 @@ What differs from Linux, so a failure there reads right:
 | `win11-snapshots` | a new Windows 11 machine's offline snapshot (take, restore, delete through `launcherx --snapshots`) covers its firmware variable store and a copy of its TPM state, with a snapshot name that has a space; a clone copies the TPM and names its variable store and TPM state relative to its `machine.toml`, and `--clone --new-tpm` leaves it behind (M20) |
 | `library-folder` | the machines folder (doc 07): a new launcher has none (`launcherx --library`: `(none)`) and asks until one is chosen, with one answer; a new machine with no folder is refused and lands nowhere, the working directory included; `--choose-library` picks one; in the sandbox (`APP_SANDBOX_CONTAINER_ID`; its bookmark checked on macOS only) a pick keeps its bookmark, a new machine goes there and Browse for its disk starts in its folder; a folder that went away is asked for again |
 | `compressed-file` | macOS only: a file `ditto --hfsCompression` keeps compressed (as the App Store's installer leaves the app's) is all data to `qemu-img map`, not one hole, so pflash loads the firmware from it (patch 95; without it Windows 11 on Arm from TestFlight never left an all-zero flash) |
-| `switch-black` | a mode switch on `d3dpt-vga` under qtest (`tools/switch-black-qtest.py`, doc 15): the new mode black and then shown, a flip to a page never drawn black, a switch inside the black never the VGA core, the same mode set again untouched, `irq=on` left alone, and `switch-black=0` showing the stale page |
+| `switch-black` | a mode switch on `d3dpt-vga` under qtest (`tools/switch-black-qtest.py`, doc 15): the new mode black and then shown, a flip to a page never drawn black, a switch inside the black never the VGA core, the same mode set again untouched, `irq=on` left alone, and `switch-black=0` showing the stale page; then a Voodoo 2 beside it (doc 21 "Black when it lets go"): the monitor given back black and then the desktop, taken again inside the black without the desktop showing, given back at once by a reset, and `release-black=0` |
 | `tpm-qtest` | the libtpms TPM backend under qtest: a fresh TPM, a restart on its state file, a savevm / loadvm round trip (`tools/tpm-qtest.py`, patch 75); needs `qemu-system-x86_64`, or `-i386` on a Mac |
 | `no-optionals` | no disabled library (libpng and libjpeg among them, and on an Arm Mac's aarch64 library ParavirtualizedGraphics) is linked, named in a binary, or present as a QAPI audio enumerator; on a Mac, no Homebrew path in any load command of `libqemu-embed`, `qemu-system-i386` or `qemu-img`, whose libraries are our own static builds (`build-macos.md` "The libraries") |
 | `icons` | `scripts/gen-icons.sh --check` |
@@ -227,6 +239,8 @@ What differs from Linux, so a failure there reads right:
 | `d3dpt-gdi` | Windows only: `tools/d3dpt-gdi-test.cpp`, the executor's GDI records (protocol v27 / v29, every RenderKm operation) against this PC's own GDI; SKIP without Direct3D 11 |
 | `exec-wine` | the same test through the Wine executor; its frame must equal the in-process one. An autogen texture's 1x1 level may be either average of its halves: Wine's d3d9 on Apple's OpenGL mixes in linear light (0xbc where DXVK gives 0x7f; D3D9 leaves the filter to the driver) |
 | `exec-no-device` | the dp2 test with both Vulkan loader variables at a missing file, so DXVK's constructor throws out of `Direct3DCreate9`; it must end in the test's own exit 77, never a signal (DXVK patches 09 and 16, the executor's once-per-library rule) |
+| `d3d11-lost` | Linux and macOS: `tools/d3d11-lost-test.cpp`, the executor's Direct3D 11 device lost in the middle of a readback (`DXVK_LOSE_DEVICE=1`, DXVK patch 23): the batch returns (an alarm ends a hung one), the lost device's context gets `D3DDDIERR_DEVICEREMOVED` for a query, a new context draws and reads back on the device that replaced it |
+| `vk-pass-limit` | macOS, on our KosmicKrisp: `tools/vk-pass-limit-test.c`, 40,000 render passes in one Vulkan command buffer, each writing one pixel, with copies between, every pixel checked, then the command buffer reused (Mesa patch 05). About 12 s and 3 GB of memory while it runs |
 | `crtcal` | `build/crtcal-render`: every calibration pattern's circle round on its tube |
 | `mode-sweep` | `player-mitsuami --mode-sweep`: the display path without a guest |
 | `mode-sweep-border` | from the same run: the player's log must not say `clamp-to-border sampling: off although` the adapter has it (our device descriptor dropped `ADDRESS_MODE_CLAMP_TO_BORDER`, and curved presets smear the tube's edge) |
@@ -245,7 +259,7 @@ In the order they run:
    fetch it) and skip without them, one SKIP per battery.
 3. `win11-boot-prompt` and `win11-frames`, the Mac's: each skips itself
    elsewhere.
-4. XP, on Linux and Windows only (KVM when `/dev/kvm` exists):
+4. XP (KVM when `/dev/kvm` exists, else TCG; on a Mac since 2026-12-27):
    `guest-cdimage` and `guest-dirdisc`, `xp-clock` (own boot), the
    Direct3D boot below, then `pad-guest-xp` and `pad-guest-98` (own
    boots, last because they are the newest).
@@ -281,7 +295,7 @@ scene that left no frame on the scratch disk fails as `guest-G9`,
 | `guest-ddvm` | Windows' own `ddraw.dll` on the driver reports enough video memory for Vice City's launcher check (DDVMTEST) |
 | `guest-alpha` | `D9CTEST -alpha`: full-screen A8R8G8B8 back buffers, plain and with 4 samples, cleared to a colour of alpha 0x40 and stretched into an A8R8G8B8 target: the copy must have that alpha (doc 15 "A back buffer's alpha"). The X8R8G8B8 ones are printed, not judged; a device, target or back buffer that cannot be made is a failure in every case. Then the capabilities The Godfather II asks of a card before it starts, and `D3DRS_SEPARATEALPHABLENDENABLE` off and on over a target whose alpha must be replaced and kept (doc 15 "What games demand of the DX9 caps") |
 | `guest-query` | `D9CTEST -query`: a full-screen game that counts 200 occlusion queries (the driver had room for 128) and exits with nothing released, three times over: every run gets its counts (Scarface's second run waited for one forever; doc 15 "Queries") |
-| `guest-blits` | `D9CTEST -blits`: a StretchRect from a multisampled target, of a rectangle, over a target the CPU wrote and from X8R8G8B8 into A8R8G8B8; a whole and a half StretchRect over what GDI drew through `GetDC`, and GDI over a StretchRect; a managed DXT1 cube and a managed DXT1 texture at LODs down to a level smaller than a block; a managed ATI2 texture's levels under 4x4; 300 managed textures of 1 MiB drawn twice, each its own colour (more than the DirectDraw heap holds; on a 512 MB board the driver's texture pool takes them, doc 15); an indexed draw that declares 64 vertices, uses four and has a second stream too short for the rest, which must keep that stream's colours (The Godfather II's hair). Every result is read back in the guest |
+| `guest-blits` | `D9CTEST -blits`: a StretchRect from a multisampled target, of a rectangle, over a target the CPU wrote and from X8R8G8B8 into A8R8G8B8; a whole and a half StretchRect over what GDI drew through `GetDC`, and GDI over a StretchRect; a managed DXT1 cube and a managed DXT1 texture at LODs down to a level smaller than a block; a managed ATI2 texture's levels under 4x4; 300 managed textures of 1 MiB drawn twice, each its own colour (more than the DirectDraw heap holds; on a 512 MB board the driver's texture pool takes them, doc 15); an indexed draw that declares 64 vertices, uses four and has a second stream too short for the rest, which must keep that stream's colours (The Godfather II's hair). `UpdateSurface` into every face of a default-pool cube (the first has the cube's own handle). Every result is read back in the guest |
 | `guest-G9=native`, `guest-G8=native` | D3DGAME9/8 pixel-identical to the native frame outside the HUD |
 | `guest-G9~rig`, `guest-G8~rig` | the same frame within budget of the rig golden |
 | `guest-F9=native`, `guest-F9-log=native` | D3DFEAT9 byte-identical to native, same query/getter lines |
@@ -291,7 +305,7 @@ scene that left no frame on the scratch disk fails as `guest-G9`,
 | `win11-boot-prompt` | `tools/win11-boot-prompt-test.sh` (own machine; skips without the Arm64 ISO or off Apple Silicon) |
 | `win11-frames` | `tools/win11-frames-test.py` (a copy of an installed Windows 11 on Arm machine; skips without one, without `W11_PASSWORD` or off Apple Silicon) |
 | `win98-dx9` | Win98 on the display driver through Microsoft's runtimes (M16 step 5), one boot under TCG of `tools/win98-dx9-test.sh`: D3DGAME9/8 pixel-identical to the native frame outside the HUD, D3DFEAT9 byte-identical with its lines (the A16B16G16R16F readback expected to fail, finding 35), the DX8 probes, MS9TEST, SHTEST, CKTEST, EBTEST, DDTEST's sysmem blits; one line each in the log |
-| `win98-winetest` | Wine's suites on Win98 (`tools/win98-winetest.sh`) against `reference/winetest/w98-driver.txt`, without `test_fog` and `test_texture_transform_flags` (`WT_SKIP`, as the rig's Win98 batch) |
+| `win98-winetest` | Wine's suites on Win98 (`tools/win98-winetest.sh`) against `reference/winetest/w98-driver.txt`, without `test_fog` and `test_texture_transform_flags` (`WT_SKIP`, as the rig's Win98 batch); on a Mac also `w98-driver-mac.txt`, what Apple's GPU rounds differently |
 | `win98-cursors` | Win98's standard cursors recognised by their pixels, so the player shows the host's own (`tools/win98-cursor-test.sh`, in the player in a private headless sway, about 5 minutes) |
 | `win7-aero` | Windows 7 from its install disc to Aero (M18 finding 14), `tools/win7-aero-test.sh $WIN7_ISO`: a machine of the launcher's Windows 7 family, Windows setup unattended once (the base, kept in `build/win7-aero-test`), then on an overlay SETUP, one restart, and five verdicts: SETUP chose the WDDM driver, the kernel driver started, `dwm.exe` has `d3dptumd.dll` (through d3d10level9) or `d3dpt11.dll` (Direct3D 10.1, M25) loaded, saying which (`d3dptumd.dll` while Windows 7 rates the kernel driver WDDM 1.0), the pointer was never hidden by a page flip (DWM's flips, finding 16), D3DGAME9's frame under composition within budget of the native one. Skipped without `WIN7_ISO` (a 32-bit Windows 7 disc of the user's) or without `WDDM\` on the guest-tools ISO. The `dwm` verdict is flaky: on 2026-10-09 it failed 2 runs of 9 (the first runs after a rebuild, DWM dropping its device after a display re-initialisation a minute into the session, before the check's `tasklist`), with the kernel driver of before and after that day's changes alike; a rerun passes |
 
@@ -483,7 +497,7 @@ another.
 
 | Tool | Proves / runs |
 |---|---|
-| `target/release/discx` | the CD model (doc 17): `selftest <dir>` (`libdisc`), `info`/`dump`, `scan` (L-EC per sector, failures split into read-anyway / repaired / unreadable; a protection band must be all unreadable), `repair <image> <out>` (the negative-control copy), `subscan`, `convert`, `export`, `mktree` |
+| `target/release/discx` | the CD model (doc 17): `selftest <dir>` (`libdisc`), `info` (also whether an image has its own subchannel, and an MDS's timing and bad-sector list) / `dump`, `scan` (L-EC per sector, failures split into read-anyway / repaired / unreadable; a protection band must be all unreadable), `repair <image> <out>` (the negative-control copy), `subscan`, `convert`, `export`, `mktree` |
 | `tools/cdprobe.asm` | `CDPROBE.COM`: what a DOS CD driver answers through MSCDEX (drive count, drive check, the IOCTL INPUT subfunctions), for any DOS; build line in its header |
 | `tools/cd-swap-test.py` | a disc swapped or ejected in the middle of a DMA read, over qtest with no guest: QEMU answers, the read ends (data or an error, never BUSY for good), the new disc reads; a cue sheet, a folder and an ISO, each after a control read with no swap (patch 111); `cd-swap` |
 | `tools/cd-swap-dos-test.py [cue\|folder\|iso ...]` | FreeDOS with UDVD2 (by PIO) and SHSUCDX: a disc swapped in the middle of a copy, and at the next key, 7 s later (SHSUCDX looks for a new disc only then), the guest reads the new one; a cue sheet, a folder and an ISO (patch 111); fetches the CD driver once; `cd-swap-dos` |
