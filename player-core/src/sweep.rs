@@ -5,6 +5,7 @@
 //! depends on what the compositor handed the window.
 
 use crate::gpu::Gpu;
+use crate::scale::Scale;
 use crate::{mode, pattern};
 
 /// Shade the calibration patterns (doc 09): each BMP that
@@ -174,6 +175,22 @@ pub(crate) fn sweep_step(gpu: &mut Gpu, s: &mut Sweep) -> bool {
     if scale >= 1.0 && (scale - scale.round()).abs() > 0.001 {
         bad.push(format!("scanline pitch {scale:.4} px is not a whole number"));
     }
+    // View > Scale: held at each step the picture is that many
+    // pixels per scanline, whole pixels, in the same aspect
+    let limit = gpu.device.limits().max_texture_dimension_2d as f32;
+    for held in Scale::list(4) {
+        let vh = (m.scanlines as f32 * held.factor()).round();
+        let vw = (m.scanlines as f32 * held.factor() * m.display_aspect).round();
+        if vw.max(vh) > limit {
+            continue; // capped by the largest texture
+        }
+        gpu.set_fixed_scale(Some(held));
+        let (_, _, gw, gh) = gpu.viewport();
+        if (gw, gh) != (vw, vh) {
+            bad.push(format!("held at {} the picture is {gw}x{gh}, want {vw}x{vh}", held.label()));
+        }
+    }
+    gpu.set_fixed_scale(None);
     // rule 3: the preset was told this mode's scanline count (skipped under
     // the PLAYER_MODE_PARAMS=0 control, where by definition it was not)
     let params = m.shader_params();

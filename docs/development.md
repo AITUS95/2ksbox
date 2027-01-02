@@ -331,7 +331,8 @@ machine (`--machine`): the shelf with the drive's disc checked, Eject,
 Insert Disc Image…, Insert Folder as Disc…, doc 07; Floppy beside it,
 on a machine with that drive: its image, Eject, Insert Floppy Image…; View: Full Screen,
 Scale (Largest
-That Fits, ⌥⌘0; 1x to 4x, ⌥⌘1 to ⌥⌘4), Shader (the machine's profile, a
+That Fits, ⌥⌘0; 1x to 4.65x, ⌥⌘1 to ⌥⌘4, which
+pressed again step through that scale's .35 and .65), Shader (the machine's profile, a
 swap, when the launcher named it), Fit Window to Picture (⌥⇧⌘0),
 the two screenshots; on macOS View has AppKit's own Enter Full Screen instead of
 ours, which the chord still toggles); and

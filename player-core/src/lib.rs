@@ -29,6 +29,7 @@ pub mod pattern;
 pub mod perf;
 pub mod qemu_vm;
 pub mod qmp;
+pub mod scale;
 pub mod screen;
 pub mod session;
 pub mod share;

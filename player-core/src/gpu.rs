@@ -5,6 +5,7 @@
 //! mitsuami `GpuSurface`'s handle), presents what `render`
 //! drew, and applies the minimum size `take_min_size` asks for.
 
+use crate::scale::Scale;
 use crate::{mode, qemu_vm, shot_path};
 
 #[cfg(target_os = "linux")]
@@ -87,10 +88,10 @@ pub struct Gpu {
     follows_window: bool,
     /// The minimum size changed since the front end last took it.
     min_size_changed: bool,
-    /// A whole scale the picture is held to, in physical pixels per
+    /// A scale the picture is held to, in physical pixels per
     /// scanline (the player's View > Scale), or `None` for the largest
     /// that fits. A surface too small for it crops the picture (`fit`).
-    fixed_scale: Option<u32>,
+    fixed_scale: Option<Scale>,
     /// The performance overlay (`perf.rs`), blended over the finished
     /// picture in the window's own pixels, so no shader touches it; its
     /// pixels are drawn `overlay_scale` of the screen's across.
@@ -391,10 +392,9 @@ impl Gpu {
         self.follows_window
     }
 
-    /// Hold the picture at a whole scale (physical pixels per scanline),
+    /// Hold the picture at a scale (physical pixels per scanline),
     /// or `None` to give it the largest that fits, as always.
-    pub fn set_fixed_scale(&mut self, scale: Option<u32>) {
-        let scale = scale.map(|s| s.max(1));
+    pub fn set_fixed_scale(&mut self, scale: Option<Scale>) {
         if self.fixed_scale != scale {
             self.fixed_scale = scale;
             self.geom = self.fit();
@@ -412,9 +412,9 @@ impl Gpu {
             return None;
         }
         let gh = m.scanlines as f32;
-        let shown = (self.geom.3 / gh).floor().max(1.0) as u32;
-        let scale = self.fixed_scale.unwrap_or(shown) as f32;
-        Some(((gh * scale * m.display_aspect).round() as u32, (gh * scale) as u32))
+        let shown = (self.geom.3 / gh).floor().max(1.0);
+        let scale = self.fixed_scale.map_or(shown, Scale::factor);
+        Some(((gh * scale * m.display_aspect).round() as u32, (gh * scale).round() as u32))
     }
 
     /// The host surface changed: the picture's own size did not, so the
@@ -1018,6 +1018,7 @@ impl Gpu {
     ///
     /// A scale the user holds (`set_fixed_scale`) replaces the largest
     /// that fits, and is kept when the surface is smaller than the picture.
+    /// It may be between whole ones, where the scanlines do not come out even.
     fn fit(&self) -> (f32, f32, f32, f32) {
         let m = self.mode;
         if m.scanlines == 0 {
@@ -1043,9 +1044,10 @@ impl Gpu {
         // only its size is bounded, by the largest texture, which is also
         // the most the chain's output can be).
         let limit = self.device.limits().max_texture_dimension_2d as f32;
-        let held = self.fixed_scale.filter(|_| !self.follows_window).map(|n| (n as f32).min((limit / gh).floor()).min((limit / (gh * dar)).floor()));
+        let cap = (limit / gh).min(limit / (gh * dar));
+        let held = self.fixed_scale.filter(|_| !self.follows_window).map(|n| if n.factor() <= cap { n.factor() } else { cap.floor() });
         if let Some(n) = held.filter(|n| *n >= 1.0) {
-            let (vw, vh) = ((gh * n * dar).round(), gh * n);
+            let (vw, vh) = ((gh * n * dar).round(), (gh * n).round());
             return (((sw - vw) / 2.0).floor(), ((sh - vh) / 2.0).floor(), vw, vh);
         }
         let scale = most;

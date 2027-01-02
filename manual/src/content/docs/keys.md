@@ -32,7 +32,7 @@ turn a machine off.
 |---|---|
 | Ctrl+Alt+Shift+F | Full screen on and off. On macOS, use the green button or *View* > *Enter Full Screen* |
 | Ctrl+Alt+0 | Scale: the largest that fits |
-| Ctrl+Alt+1 to 4 | Scale: 1x to 4x |
+| Ctrl+Alt+1 to 4 | Scale: 1x to 4x. Press it again for the steps in between: Ctrl+Alt+2 goes 2x, 2.35x, 2.65x and back to 2x |
 | Ctrl+Alt+Shift+0 | Fit the window to the picture |
 | Ctrl+Alt+P | Show or hide the performance overlay |
 | Ctrl+Alt+S | Save a screenshot of the machine's raw display output |
