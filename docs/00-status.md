@@ -915,6 +915,15 @@ to one subsystem lives in its design doc; pointers are at the end.
   full scale`. A timing fault and a clipping fault sound alike and read
   differently. Pacing design: doc 11; `tools/audio-glitch-test.py`
   (`STALL=`, `CDAMP=`) reproduces both.
+- **A crackle with clean audio lines may be the guest's own** (2027-01-02,
+  Seven Kingdoms AA 2.15.7 on XP). OpenAL Soft 1.19.1 writes a ring of
+  3 x 1024 frames at DirectSound's position events. On XP with the AC97
+  those come from 6 ms before the play cursor gets there to 4 ms after,
+  also with the DMA moved every 1 ms (`timer-period=1000`). After an early
+  one it waits for the next, 23 ms on, and the mixer, 20 to 29 ms ahead,
+  has read stale data by then. `periods = 6` in an `alsoft.ini` next to
+  the EXE ends it (the manual's Known issues). Not known: whether real
+  hardware's events are as early.
 - **The Windows player compiles its shaders with FXC** (2026-12-12).
   wgpu's default loads the first `dxcompiler.dll` on the DLL search path,
   whatever its version (the Vulkan SDK's `Bin` puts one on `PATH`), and on

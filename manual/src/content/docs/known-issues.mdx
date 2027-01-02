@@ -24,3 +24,28 @@ The 2ksbox adapter has about 55 MB free.
 the game's folder, run `D2VidTst.exe`, the game's video test, and pick
 DirectDraw. Only Direct3D has the problem, so Glide works too, on a
 machine with the [Voodoo 2](../3d/#glide-and-the-voodoo-2).
+
+## Seven Kingdoms: Ancient Adversaries sounds distorted on Windows XP
+
+**Seen with:** version 2.15.7, the community's, on Windows XP with the
+AC'97 sound card. Other games that come with an `OpenAL32.dll` of their
+own may do the same.
+
+**What happens:** music and effects crackle all the time.
+
+**Why:** the game's sound library, OpenAL Soft, keeps only about 70 ms of
+sound ready. On Windows XP that is too little: some of it arrives late,
+and a piece of old sound plays in its place.
+
+**What to do:** have it keep more ready. In Notepad, write these two
+lines:
+
+```ini
+[general]
+periods = 6
+```
+
+Save them as `"alsoft.ini"`, with the quotes so that Notepad doesn't add
+`.txt`, in the game's folder, next to `7kaa.exe`. Then start the game
+again. Sounds come about a tenth of a second later, which is hard to
+notice in a strategy game. Delete the file to go back.
