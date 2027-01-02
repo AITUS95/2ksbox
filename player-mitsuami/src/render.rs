@@ -14,6 +14,7 @@
 //! draw. mitsuami's `GpuSurface` is presented to from any thread
 //! (`SurfaceHandle`).
 
+use player_core::scale::Scale;
 use player_core::{Gpu, GpuView, MinSize, Session};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,7 +30,7 @@ struct Asks {
     draw: bool,
     /// the surface's new size (physical pixels) and scale
     resize: Option<(u32, u32, f64)>,
-    scale: Option<Option<u32>>,
+    scale: Option<Option<Scale>>,
     shot: bool,
     window_shot: bool,
     /// the Shader menu's choice: a preset and its parameters, or none
@@ -130,7 +131,7 @@ impl Render {
         let _ = self.shared.drawn.wait_timeout_while(asks, Duration::from_millis(50), |a| a.done < mine);
     }
 
-    pub fn set_fixed_scale(&self, scale: Option<u32>) {
+    pub fn set_fixed_scale(&self, scale: Option<Scale>) {
         self.shared.ask(|a| a.scale = Some(scale));
     }
 

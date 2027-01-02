@@ -98,10 +98,18 @@ aspect, far inside the sweep's 0.5 %.
 
 The user can hold the scale instead (`Gpu::set_fixed_scale`, the
 mitsuami player's View > Scale). It is in the screen's real pixels per
-scanline, the same steps the largest fit takes, so 1x is the guest's own
+scanline, as the largest fit's steps are, so 1x is the guest's own
 resolution even on a Retina screen and every scale the fit lands on has
 a name; the menu lists as many as 4 points per scanline takes (1x to 4x,
-1x to 8x on Retina; user, 2026-10-09). A held scale stands when the
+1x to 8x on Retina; user, 2026-10-09). Each whole scale has two
+steps after it (1x, 1.35x, 1.65x, 2x … 4.65x, 8.65x on Retina; user,
+2027-01-02; `player_core::scale`): the key that holds 2x goes to 2.35x,
+2.65x and back to 2x when pressed again. In the menu each
+key's shortcut therefore sits on the scale it goes to next, which is also
+what keeps a click on an item that item. At those steps the scanlines
+are not all the same height, and without a shader some of the guest's
+pixels come out one screen pixel bigger than others (the blit is nearest);
+only the user picks one, the largest fit never does. A held scale stands when the
 window is smaller than the picture: the picture stays centred and what
 overflows is cropped (a WebGPU viewport may lie past its target; only its
 size is bounded, by the largest texture, which caps the scale too). It is

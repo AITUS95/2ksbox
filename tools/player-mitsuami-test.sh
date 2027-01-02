@@ -70,6 +70,9 @@ for _ in 1 2 3; do
   grep -q "Key { code: MetaLeft.*pressed: false" "$OUT/pattern.log" && break
 done
 grim -t ppm "$OUT/pattern.ppm"
+# View > Scale's keys: Ctrl+Alt+2 to 2x, then its steps, and back
+wtype -P Shift_L -p Shift_L -s 500 -M ctrl -M alt -k 2 -s 300 -k 2 -s 300 -k 2 -s 300 -k 2 -m alt -m ctrl
+sleep 1
 kill $P 2>/dev/null
 for _ in $(seq 1 25); do kill -0 $P 2>/dev/null || break; sleep 0.2; done
 kill -9 $P 2>/dev/null
@@ -106,5 +109,12 @@ if grep -q "Key { code: MetaLeft.*pressed: true" "$OUT/pattern.log" \
   echo "  ok   key: MetaLeft down and up"
 else
   echo "  FAIL key ($OUT/pattern.log)"; rc=1
+fi
+
+steps=$(sed -n 's/^\[display\] picture held at //p' "$OUT/pattern.log" | tr '\n' ' ')
+if [ "$steps" = "2x 2.35x 2.65x 2x " ]; then
+  echo "  ok   scale keys: $steps"
+else
+  echo "  FAIL scale keys: '$steps' ($OUT/pattern.log)"; rc=1
 fi
 exit $rc

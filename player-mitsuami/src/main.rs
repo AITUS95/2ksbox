@@ -36,6 +36,7 @@ use mitsuami::core::{CurrentWindow, Placement, Point, Ui, WindowFrame};
 use mitsuami::prelude::*;
 use player_core::cursor_shape::{self, CursorKind};
 use player_core::qemu_vm::CursorImage;
+use player_core::scale::Scale;
 use launcher_core::window_state::{Keeper, WindowState};
 use player_core::{Gpu, Input, MinSize, Qemu, Session};
 use render::Render;
@@ -66,7 +67,7 @@ struct Player {
     guest_shape: Option<Arc<CursorImage>>,
     guest_cursor_seq: u64,
     guest_cursor: Option<Cursor>,
-    guest_cursor_fit: (u32, f32),
+    guest_cursor_fit: (f32, f32),
     /// What the surface's cursor was last set to.
     cursor_applied: HostCursor,
     /// Raw moves have come while locked: `Motion` is then ignored, or the
@@ -98,7 +99,7 @@ enum HostCursor {
     Hidden,
     /// the guest's shape of this sequence number, at this zoom and
     /// surface scale
-    Guest(u64, (u32, f32)),
+    Guest(u64, (f32, f32)),
 }
 
 thread_local! {
@@ -140,10 +141,10 @@ struct Window_ {
     switchable: Signal<bool>,
     cursor: Signal<Cursor>,
     paused: Signal<bool>,
-    /// View > Scale: the picture held at a whole scale, in the screen's
+    /// View > Scale: the picture held at a scale, in the screen's
     /// real pixels per scanline (every scale the largest fit can land on),
     /// or `None` for the largest that fits
-    scale: Signal<Option<u32>>,
+    scale: Signal<Option<Scale>>,
     /// the surface's pixels per point: the Scale menu lists as many real
     /// scales as 4 points per scanline takes (8 on a Retina screen)
     backing: Signal<f32>,
@@ -177,7 +178,7 @@ fn main() {
             guest_shape: None,
             guest_cursor_seq: 0,
             guest_cursor: None,
-            guest_cursor_fit: (0, 0.0),
+            guest_cursor_fit: (0.0, 0.0),
             cursor_applied: HostCursor::Default,
             raw_motion: false,
             motion_rest: (0.0, 0.0),
@@ -494,9 +495,11 @@ fn menus(
     // Nothing to fit while the guest takes the window's size (the
     // picture is the window), nor in full screen.
     let sized = move || !w.full.get() && w.fits.get();
-    // Every whole scale in the screen's real pixels, the ones the largest
-    // fit lands on: 1x is one pixel per scanline on any screen, and a
-    // Retina screen lists up to 8x (4 points per scanline).
+    // `Scale`'s steps in the screen's real pixels; the largest fit lands on
+    // the whole ones. 1x is one pixel per scanline on any screen, and a
+    // Retina screen lists up to 8.65x (4 points per scanline). Each key's
+    // shortcut is on the scale it goes to next (`Scale::key`), so pressing
+    // it again goes through the steps after it while a click picks its item.
     let scale = Menu::new("Scale")
         .item(
             MenuItem::new("Largest That Fits")
@@ -504,12 +507,13 @@ fn menus(
                 .shortcut(primary_alt('0')),
         )
         .children_with(move || {
-            let backing = w.backing.get();
-            (1..=((4.0 * backing).round() as u32).max(4))
-                .map(|n| {
-                    let key = char::from_digit(n, 10).filter(|_| n <= 4);
-                    MenuItem::new(format!("{n}x"))
-                        .radio((w.scale, Some(n)))
+            let most = ((4.0 * w.backing.get()).round() as u32).max(4);
+            let held = w.scale.get();
+            Scale::list(most)
+                .map(|s| {
+                    let key = (1..=4).find(|&n| Scale::key(n, held) == s).and_then(|n| char::from_digit(n, 10));
+                    MenuItem::new(s.label())
+                        .radio((w.scale, Some(s)))
                         .shortcut(key.map(primary_alt))
                 })
                 .collect::<Vec<_>>()
@@ -531,6 +535,9 @@ fn menus(
     effect(move || {
         let held = w.scale.get();
         with(|p| p.render.as_ref().map(|r| r.set_fixed_scale(held)));
+        if let Some(s) = held {
+            eprintln!("[display] picture held at {}", s.label());
+        }
     });
     view = view
         .submenu(scale)
@@ -891,15 +898,15 @@ fn update_guest_cursor(w: Window_) {
     }
 }
 
-/// Screen pixels per guest pixel in the picture on show, whole (the
-/// picture's scale is whole but for a free fit under 1x): a guest cursor
-/// the host has none for is drawn at it, as big as it is in the picture.
-fn cursor_zoom(p: &Player) -> u32 {
-    let Some(view) = p.render.as_ref().map(Render::view) else { return 1 };
-    let Some((_, rows)) = view.shown else { return 1 };
+/// Screen pixels per guest pixel in the picture on show, to the nearest
+/// 0.05 (every step of `Scale`, rows drawn twice too): a guest cursor the
+/// host has none for is drawn at it, as big as it is in the picture.
+fn cursor_zoom(p: &Player) -> f32 {
+    let Some(view) = p.render.as_ref().map(Render::view) else { return 1.0 };
+    let Some((_, rows)) = view.shown else { return 1.0 };
     let (_, _, _, vh) = view.viewport;
     // a 32x32 shape at 8x is 256 pixels, the most X11 and Windows take
-    ((vh / rows.max(1) as f32).round() as u32).clamp(1, 8)
+    ((vh / rows.max(1) as f32 * 20.0).round() / 20.0).clamp(1.0, 8.0)
 }
 
 /// The guest's cursor as the surface's: the host's own where it is one of
@@ -907,21 +914,23 @@ fn cursor_zoom(p: &Player) -> u32 {
 /// 2026-10-12: the guest's, scaled, looked worse), else the guest's with
 /// each pixel `zoom` of the screen's, repeated rather than filtered, as the
 /// picture is.
-fn host_cursor(c: &CursorImage, zoom: u32, scale: f32) -> Cursor {
+fn host_cursor(c: &CursorImage, zoom: f32, scale: f32) -> Cursor {
     if let Some(kind) = cursor_shape::recognise(c) {
         return system_cursor(kind);
     }
-    let (width, height) = (c.width * zoom, c.height * zoom);
+    let zoomed = |n: u32| (n as f32 * zoom).round() as u32;
+    let guest = |n: u32, most: u32| ((n as f32 / zoom) as u32).min(most - 1);
+    let (width, height) = (zoomed(c.width), zoomed(c.height));
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
         for x in 0..width {
-            let px = c.argb[((y / zoom) * c.width + x / zoom) as usize];
+            let px = c.argb[(guest(y, c.height) * c.width + guest(x, c.width)) as usize];
             rgba.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, px as u8, (px >> 24) as u8]);
         }
     }
     Cursor::Image {
         pixels: Pixels::new(width, height, rgba).scale(scale),
-        hotspot: Point::new((c.hot_x * zoom) as f32 / scale, (c.hot_y * zoom) as f32 / scale),
+        hotspot: Point::new(c.hot_x as f32 * zoom / scale, c.hot_y as f32 * zoom / scale),
     }
 }
 
@@ -1137,7 +1146,7 @@ fn relative(w: Window_, dx: f32, dy: f32) {
 /// Seamless Mouse, Ctrl+Alt+P shows the performance overlay,
 /// Ctrl+Alt+Shift+F is full
 /// screen, Ctrl+Alt+Shift+P pauses, Ctrl+Alt+1 to 4 hold the picture at
-/// that scale and Ctrl+Alt+0 lets it go back to the largest that fits,
+/// that scale, pressed again the next step after it (`Scale::key`), and Ctrl+Alt+0 lets it go back to the largest that fits,
 /// Ctrl+Alt+Shift+0 fits the window to the picture, and Ctrl+Alt+Shift+D
 /// is Ctrl+Alt+Del in the guest for as long as D is held. Ctrl is the platform's primary
 /// modifier (`primary`): Command on macOS, as in the menus. True when the
@@ -1166,12 +1175,13 @@ fn chord(w: Window_, code: KeyCode, pressed: bool, repeat: bool, m: Modifiers) -
         KeyCode::Digit0 if m.shift && !repeat => fit_window(w),
         KeyCode::Digit0 if !repeat => w.scale.set(None),
         KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 if !m.shift && !repeat => {
-            w.scale.set(Some(match code {
+            let n = match code {
                 KeyCode::Digit1 => 1,
                 KeyCode::Digit2 => 2,
                 KeyCode::Digit3 => 3,
                 _ => 4,
-            }))
+            };
+            w.scale.set(Some(Scale::key(n, w.scale.get_untracked())))
         }
         KeyCode::KeyS | KeyCode::KeyK | KeyCode::KeyM | KeyCode::KeyP => {}
         KeyCode::KeyF if m.shift => {}
